@@ -1,0 +1,224 @@
+--- a/drivers/firmware/qcom/Kconfig
++++ b/drivers/firmware/qcom/Kconfig
+@@ -58,6 +58,13 @@
+ 
+ 	  Select Y here to enable the QSEECOM interface driver.
+ 
++config QCOM_QSEECOM_LEGACY_DIAGNOSTICS
++	bool "Legacy QSEECOM diagnostic operations"
++	depends on QCOM_QSEECOM
++	help
++	  Provide the service loader, application region setup and encrypted
++	  log calls used by the legacy TB371FC diagnostic modules.
++
+ config QCOM_QSEECOM_UEFISECAPP
+ 	bool "Qualcomm SEE UEFI Secure App client driver"
+ 	depends on QCOM_QSEECOM
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -136,6 +136,8 @@
+ 	 * то есть 0x32000101 | 6 = 0x32000107 (`0x7f3a80`…`0x7f3a88`) ✅дв.
+ 	 * Беглый обзор таблицы дал 8 — и это было моей ошибкой чтения.
+ 	 */
++	QSEECOM_TZ_CMD_LOAD_SERVICES		= 7,
++	QSEECOM_TZ_CMD_APP_REGION		= 5,
+ 	QSEECOM_TZ_CMD_APP_SEND			= 1,
+ 	QSEECOM_TZ_CMD_APP_SHUTDOWN		= 2,
+ 	QSEECOM_TZ_CMD_APP_LOOKUP		= 3,
+@@ -2585,6 +2587,180 @@
+ }
+ EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_start);
+ 
++#ifdef CONFIG_QCOM_QSEECOM_LEGACY_DIAGNOSTICS
++/**
++ * qcom_scm_qseecom_load_services() - Load a QSEE service image (common library).
++ * @phys:    Physical address of the assembled image.
++ * @mdt_len: Length of the metadata.
++ * @img_len: Total length of the image.
++ *
++ * Applications depend on the common library (cmnlib / cmnlib64). On the
++ * machines mainline was written for, the bootloader loads it — the stock tree
++ * even says so, with `qcom,commonlib64-loaded-by-uefi`. On this tablet nothing
++ * does, and starting an application without it fails.
++ *
++ * The call shape was read out of the stock kernel: same three plain values as
++ * the application start, but command 7 (SMC id 0x32000107, jump table entry
++ * for qsee command 11).
++ *
++ * Return: zero on success, negative errno otherwise.
++ */
++int qcom_scm_qseecom_load_services(phys_addr_t phys, size_t mdt_len,
++				   size_t img_len)
++{
++	struct qcom_scm_qseecom_resp res = {};
++	struct qcom_scm_desc desc = {};
++	int status;
++
++	desc.owner = QSEECOM_TZ_OWNER_QSEE_OS;
++	desc.svc = QSEECOM_TZ_SVC_APP_MGR;
++	desc.cmd = QSEECOM_TZ_CMD_LOAD_SERVICES;
++	desc.arginfo = QCOM_SCM_ARGS(3);
++	desc.args[0] = mdt_len;
++	desc.args[1] = img_len;
++	desc.args[2] = phys;
++
++	status = qcom_scm_qseecom_call(&desc, &res);
++
++	pr_info("qseecom: load_services raw: status=%d result=0x%llx resp_type=0x%llx data=0x%llx\n",
++		status, res.result, res.resp_type, res.data);
++
++	if (status)
++		return status;
++
++	if (res.result == QSEECOM_RESULT_FAILURE)
++		return -EIO;
++
++	if (res.result != QSEECOM_RESULT_SUCCESS)
++		return -EINVAL;
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_load_services);
++
++/**
++ * qcom_scm_qseecom_query_encr_log_feature() - Включён ли ШИФРОВАННЫЙ лог QSEE.
++ * @enabled: сюда булев результат (ненуль = включён).
++ *
++ * SMC TZ_OS_QUERY_ENCR_LOG_FEATURE_ID = 0x3200010B (owner QSEE_OS, svc APP_MGR,
++ * cmd 0x0B), PARAM_ID 0 — доводов нет. Ответ в ret[0] (у нас res.result).
++ * Сток `tz_log.c:1539-1554`, `qseecomi.h:81-82`.
++ */
++int qcom_scm_qseecom_query_encr_log_feature(u32 *enabled)
++{
++	struct qcom_scm_qseecom_resp res = {};
++	struct qcom_scm_desc desc = {};
++	int status;
++
++	desc.owner = QSEECOM_TZ_OWNER_QSEE_OS;
++	desc.svc = QSEECOM_TZ_SVC_APP_MGR;
++	desc.cmd = 0x0B;
++	desc.arginfo = QCOM_SCM_ARGS(0);
++
++	status = qcom_scm_qseecom_call(&desc, &res);
++	pr_info("qseecom: query_encr_log: status=%d ret0=0x%llx\n",
++		status, res.result);
++	if (status)
++		return status;
++	*enabled = (u32)res.result;
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_query_encr_log_feature);
++
++/**
++ * qcom_scm_qseecom_request_encr_log() - Запросить у TZ шифрованный лог в буфер.
++ * @phys: физадрес буфера (TZmem, замощён пулом).
++ * @len: размер буфера.
++ * @log_id: 1 = ENCRYPTED_QSEE_LOG_ID (лог приложений/cmnlib).
++ *
++ * SMC TZ_OS_REQUEST_ENCR_LOG_BUFFER_ID = 0x3200010C (owner QSEE_OS, svc APP_MGR,
++ * cmd 0x0C), PARAM_ID 0x23 = ARGS(3, BUF_RW, VAL, VAL). Успех при res.result==0.
++ * Сток `tz_log.c:1104-1127`, `qseecomi.h:84-88`.
++ */
++int qcom_scm_qseecom_request_encr_log(phys_addr_t phys, size_t len, u32 log_id)
++{
++	struct qcom_scm_qseecom_resp res = {};
++	struct qcom_scm_desc desc = {};
++	int status;
++
++	desc.owner = QSEECOM_TZ_OWNER_QSEE_OS;
++	desc.svc = QSEECOM_TZ_SVC_APP_MGR;
++	desc.cmd = 0x0C;
++	desc.arginfo = QCOM_SCM_ARGS(3, QCOM_SCM_RW, QCOM_SCM_VAL, QCOM_SCM_VAL);
++	desc.args[0] = phys;
++	desc.args[1] = len;
++	desc.args[2] = log_id;
++
++	status = qcom_scm_qseecom_call(&desc, &res);
++	pr_info("qseecom: request_encr_log(id=%u): status=%d result=0x%llx\n",
++		log_id, status, res.result);
++	if (status)
++		return status;
++	if (res.result != QSEECOM_RESULT_SUCCESS)
++		return -EINVAL;
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_request_encr_log);
++
++/**
++ * qcom_scm_qseecom_set_app_region() - Tell the secure world where apps may live.
++ * @addr: Start of the secure application region.
++ * @size: Size of that region.
++ *
++ * Without this the secure world refuses to start ANY application — measured:
++ * the very same image it accepts as a service image (command 7) is rejected by
++ * the application start (command 1) with an argument error, and so is a known
++ * good one. On stock the bootloader does this (`qcom,appsbl-qseecom-support`),
++ * and the kernel repeats it in `qseecom_send_app_region`; on our boot path
++ * nobody does.
++ *
++ * Call shape read out of the stock kernel: qsee command 13 maps to SMC id
++ * 0x32000105 with arginfo 0x22 — two arguments, the first a read-write buffer
++ * holding the region address, the second the plain size (0x7f35c4…0x7f3a9c).
++ *
++ * Return: zero on success, negative errno otherwise.
++ */
++int qcom_scm_qseecom_set_app_region(phys_addr_t addr, size_t size)
++{
++	struct qcom_scm_qseecom_resp res = {};
++	struct qcom_scm_desc desc = {};
++	int status;
++
++	desc.owner = QSEECOM_TZ_OWNER_QSEE_OS;
++	desc.svc = QSEECOM_TZ_SVC_APP_MGR;
++	desc.cmd = QSEECOM_TZ_CMD_APP_REGION;
++	desc.arginfo = QCOM_SCM_ARGS(2, QCOM_SCM_RW, QCOM_SCM_VAL);
++	/*
++	 * ⚠️⚠️ ПЕРВЫМ ДОВОДОМ ИДЁТ САМ АДРЕС ОБЛАСТИ, а не указатель на слово с
++	 * ним. Пометка `RW` в `arginfo` говорит лишь, КАК среда его толкует —
++	 * что это буфер, а не число, — но передаётся всё равно адрес.
++	 *
++	 * Сток: `ldur x8, [x20, #4]` берёт адрес ИЗ ЗАПРОСА и кладёт прямо в
++	 * довод (`stp x8, x9, [sp, #32]`, `0x7f39f8`…`0x7f3a18`) ✅дв. Сперва я
++	 * передавал указатель на слово — среда отвечала отказом доводов.
++	 */
++	desc.args[0] = addr;
++	desc.args[1] = size;
++
++	status = qcom_scm_qseecom_call(&desc, &res);
++
++	pr_info("qseecom: app_region raw: status=%d result=0x%llx resp_type=0x%llx data=0x%llx\n",
++		status, res.result, res.resp_type, res.data);
++
++	if (status)
++		return status;
++
++	if (res.result == QSEECOM_RESULT_FAILURE)
++		return -EIO;
++
++	if (res.result != QSEECOM_RESULT_SUCCESS)
++		return -EINVAL;
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qcom_scm_qseecom_set_app_region);
++#endif
++
+ /**
+  * qcom_scm_qseecom_app_send() - Send to and receive data from a given QSEE app.
+  * @app_id:   The ID of the target app.
+--- a/include/linux/firmware/qcom/qcom_scm.h
++++ b/include/linux/firmware/qcom/qcom_scm.h
+@@ -174,6 +174,13 @@
+ int qcom_scm_qseecom_app_shutdown(u32 app_id);
+ int qcom_scm_qseecom_app_start(const char *app_name, phys_addr_t phys,
+ 			       size_t mdt_len, size_t img_len, u32 *app_id);
++#ifdef CONFIG_QCOM_QSEECOM_LEGACY_DIAGNOSTICS
++int qcom_scm_qseecom_load_services(phys_addr_t phys, size_t mdt_len,
++				   size_t img_len);
++int qcom_scm_qseecom_query_encr_log_feature(u32 *enabled);
++int qcom_scm_qseecom_request_encr_log(phys_addr_t phys, size_t len, u32 log_id);
++int qcom_scm_qseecom_set_app_region(phys_addr_t addr, size_t size);
++#endif
+ struct qcom_tzmem_pool *qcom_scm_get_tzmem_pool(void);
+ int qcom_scm_qseecom_register_listener(u32 listener_id, phys_addr_t buf,
+ 				       size_t size);

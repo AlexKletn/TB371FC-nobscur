@@ -1,0 +1,4 @@
+# Installer packages added to base.txt
+cage
+iwd
+linux-firmware-atheros

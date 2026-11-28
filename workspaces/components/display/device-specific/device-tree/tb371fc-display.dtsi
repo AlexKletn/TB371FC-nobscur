@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Copyright (c) 2022, The Linux Foundation. All rights reserved. */
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/clock/qcom,dispcc-sm8250.h>
+
+/ {
+	/* The display driver owns ENP and ENN during direct boot. */
+	bl_vddpos_5p8: bl-vddpos-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "bl_vddpos_5p8";
+		regulator-min-microvolt = <5800000>;
+		regulator-max-microvolt = <5800000>;
+		regulator-enable-ramp-delay = <233>;
+		gpio = <&tlmm 77 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_bob>;
+		status = "disabled";
+	};
+
+	bl_vddneg_5p8: bl-vddneg-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "bl_vddneg_5p8";
+		regulator-min-microvolt = <5800000>;
+		regulator-max-microvolt = <5800000>;
+		regulator-enable-ramp-delay = <233>;
+		gpio = <&tlmm 78 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_bob>;
+		status = "disabled";
+	};
+};
+
+&i2c5 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	backlight_left: backlight@11 {
+		compatible = "lenovo,spinel-ktz8866";
+		reg = <0x11>;
+		vddpos-supply = <&bl_vddpos_5p8>;
+		vddneg-supply = <&bl_vddneg_5p8>;
+		enable-gpios = <&tlmm 54 GPIO_ACTIVE_HIGH>;
+		current-num-sinks = <4>;
+		kinetic,current-ramp-delay-ms = <512>;
+		kinetic,led-enable-ramp-delay-ms = <512>;
+		kinetic,follower = <&backlight_right>;
+	};
+};
+
+&i2c11 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	backlight_right: backlight@11 {
+		compatible = "lenovo,spinel-ktz8866";
+		reg = <0x11>;
+		vddpos-supply = <&bl_vddpos_5p8>;
+		vddneg-supply = <&bl_vddneg_5p8>;
+		kinetic,secondary;
+		kinetic,enable-lcd-bias;
+		current-num-sinks = <4>;
+		kinetic,current-ramp-delay-ms = <512>;
+		kinetic,led-enable-ramp-delay-ms = <512>;
+	};
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	vdda-supply = <&vreg_l9a_1p2>;
+	qcom,dual-dsi-mode;
+	qcom,sync-dual-dsi;
+	qcom,master-dsi;
+	status = "okay";
+
+	display_panel: panel@0 {
+		compatible = "lenovo,spinel-display";
+		width-mm = <274>;
+		height-mm = <171>;
+		reg = <0>;
+		vddio-supply = <&vreg_l14a_1p8>;
+
+		reset-gpios = <&tlmm 69 GPIO_ACTIVE_LOW>;
+
+		spinel,backlight-a = <&backlight_left>;
+		spinel,backlight-b = <&backlight_right>;
+
+		hwen-gpios = <&tlmm 54 GPIO_ACTIVE_HIGH>;
+		enp-gpios = <&tlmm 77 GPIO_ACTIVE_HIGH>;
+		enn-gpios = <&tlmm 78 GPIO_ACTIVE_HIGH>;
+
+		pinctrl-0 = <&panel_reset_pins &panel_vsync_pins>;
+		pinctrl-names = "default";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+
+				panel_in_0: endpoint {
+					remote-endpoint = <&mdss_dsi0_out>;
+				};
+			};
+
+			port@1 {
+				reg = <1>;
+
+				panel_in_1: endpoint {
+					remote-endpoint = <&mdss_dsi1_out>;
+				};
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in_0>;
+};
+
+&mdss_dsi0_phy {
+	vdds-supply = <&vreg_l5a_0p88>;
+	status = "okay";
+};
+
+&mdss_dsi1 {
+	vdda-supply = <&vreg_l9a_1p2>;
+	qcom,dual-dsi-mode;
+	qcom,sync-dual-dsi;
+
+	assigned-clock-parents = <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
+				 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>;
+	status = "okay";
+};
+
+&mdss_dsi1_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in_1>;
+};
+
+&mdss_dsi1_phy {
+	vdds-supply = <&vreg_l5a_0p88>;
+	status = "okay";
+};
+
+&tlmm {
+	panel_reset_pins: panel-reset-state {
+		pins = "gpio69";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
+	};
+
+	panel_vsync_pins: panel-vsync-state {
+		pins = "gpio66";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	panel_vout_pins: panel-vout-state {
+		pins = "gpio24";
+		function = "gpio";
+		drive-strength = <16>;
+		output-high;
+	};
+};
+
+#include "tb371fc-touch.dtsi"

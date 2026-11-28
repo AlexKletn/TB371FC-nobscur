@@ -1,0 +1,861 @@
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+index 93f1aa10d40086cc8fa51f34924acd0e76bc7666..6dee5fdf2de990fb5e453cb338fd51a9f3000883 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+@@ -3176,6 +3176,21 @@ static bool qmp_combo_configure_dp_mode(struct qmp_combo *qmp)
+ 	val = DP_PHY_PD_CTL_PWRDN | DP_PHY_PD_CTL_AUX_PWRDN |
+ 	      DP_PHY_PD_CTL_PLL_PWRDN | DP_PHY_PD_CTL_DP_CLAMP_EN;
+ 
++	/*
++	 * ⚠️ Не трогать: сверено с вендорным драйвером, совпадает точно.
++	 *
++	 * Была попытка запитывать оба банка всегда (val |= LANE_0_1 | LANE_2_3),
++	 * из-за неверного вывода, будто вендор так и делает. Он действительно
++	 * пишет DP_PHY_PD_CTL = 0x7d при настройке AUX, но при выборе частоты
++	 * (dp_config_vco_rate_7nm в techpack/display/pll/dp_pll_7nm_util.c)
++	 * перезаписывает его ровно по этой же логике:
++	 *
++	 *	если линий != 4:  CC2 -> 0x6d, иначе -> 0x75
++	 *	если линий == 4:  0x7d
++	 *
++	 * что байт в байт совпадает с кодом ниже. Обучение линии от той правки не
++	 * изменилось, и она откачена.
++	 */
+ 	if (dp_opts->lanes == 4 || reverse)
+ 		val |= DP_PHY_PD_CTL_LANE_0_1_PWRDN;
+ 	if (dp_opts->lanes == 4 || !reverse)
+diff --git a/drivers/usb/typec/altmodes/displayport.c b/drivers/usb/typec/altmodes/displayport.c
+index 263a89c5f32433d64c32405f2787d89b1dd5a02a..5ae40d474fdf545f027cd7af24c19e3e3c75b8ec 100644
+--- a/drivers/usb/typec/altmodes/displayport.c
++++ b/drivers/usb/typec/altmodes/displayport.c
+@@ -203,6 +203,12 @@ static int dp_altmode_status_update(struct dp_altmode *dp)
+ 
+ static int dp_altmode_configured(struct dp_altmode *dp)
+ {
++	int ret;
++
++	ret = dp_altmode_notify(dp);
++	if (ret)
++		return ret;
++
+ 	sysfs_notify(&dp->alt->dev.kobj, "displayport", "configuration");
+ 	sysfs_notify(&dp->alt->dev.kobj, "displayport", "pin_assignment");
+ 	/*
+@@ -222,7 +228,7 @@ static int dp_altmode_configured(struct dp_altmode *dp)
+ 		}
+ 	}
+ 
+-	return dp_altmode_notify(dp);
++	return 0;
+ }
+ 
+ static int dp_altmode_configure_vdm(struct dp_altmode *dp, u32 conf)
+diff --git a/drivers/usb/typec/mux/Kconfig b/drivers/usb/typec/mux/Kconfig
+index 6dd8f961b593261fde1d39b238b981966e463599..6dbcbf6f2fbe43392a4d31d6ce3e86d294e2ef95 100644
+--- a/drivers/usb/typec/mux/Kconfig
++++ b/drivers/usb/typec/mux/Kconfig
+@@ -2,6 +2,13 @@
+ 
+ menu "USB Type-C Multiplexer/DeMultiplexer Switch support"
+ 
++config TYPEC_MUX_SPINEL_PS5169
++	tristate "Lenovo TB371FC PS5169 USB Type-C redriver"
++	depends on I2C && OF && RUST
++	help
++	  Configure the PS5169 redriver on Lenovo TB371FC for SuperSpeed
++	  USB and USB Type-C DisplayPort Alternate Mode.
++
+ config TYPEC_MUX_FSA4480
+ 	tristate "ON Semi FSA4480 Analog Audio Switch driver"
+ 	depends on I2C
+diff --git a/drivers/usb/typec/mux/Makefile b/drivers/usb/typec/mux/Makefile
+index b4f599eb5053b8f20e9a41409b0a2d9a03d850b6..43b205a44189488079e1adb5e7f774f1558f3900 100644
+--- a/drivers/usb/typec/mux/Makefile
++++ b/drivers/usb/typec/mux/Makefile
+@@ -7,6 +7,7 @@ obj-$(CONFIG_TYPEC_MUX_INTEL_PMC)	+= intel_pmc_mux.o
+ obj-$(CONFIG_TYPEC_MUX_IT5205)		+= it5205.o
+ obj-$(CONFIG_TYPEC_MUX_NB7VPQ904M)	+= nb7vpq904m.o
+ obj-$(CONFIG_TYPEC_MUX_PS883X)		+= ps883x.o
++obj-$(CONFIG_TYPEC_MUX_SPINEL_PS5169)	+= spinel_ps5169.o
+ obj-$(CONFIG_TYPEC_MUX_PTN36502)	+= ptn36502.o
+ obj-$(CONFIG_TYPEC_MUX_TUSB1046)	+= tusb1046.o
+ obj-$(CONFIG_TYPEC_MUX_WCD939X_USBSS)	+= wcd939x-usbss.o
+diff --git a/drivers/usb/typec/mux/spinel_ps5169.rs b/drivers/usb/typec/mux/spinel_ps5169.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..115d11bfc70c46c64c210a19bea90a506ca194b2
+--- /dev/null
++++ b/drivers/usb/typec/mux/spinel_ps5169.rs
+@@ -0,0 +1,435 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! Переключатель скоростных линий PS5169 на Lenovo TB371FC.
++
++use core::{pin::Pin, ptr, ptr::NonNull};
++use kernel::{
++    bindings as b,
++    device::Core,
++    driver,
++    error::from_err_ptr,
++    i2c, of,
++    prelude::*,
++    sync::global_lock,
++    time::{delay::fsleep, Delta},
++    InPlaceModule, ModuleMetadata,
++};
++
++const CHIP_ID: u16 = 0x6987;
++const CHIP_ID_LOW: u8 = 0xac;
++const CHIP_ID_HIGH: u8 = 0xad;
++const RESET: u8 = 0x9d;
++const ROUTE: u8 = 0x40;
++const ROUTE_REVERSE: u8 = 0x10;
++const USB_RX_EQ: u8 = 0x51;
++const STOCK_USB_RX_EQ: u8 = 0x87;
++
++// redriver_i2c_probe, таблица 0x228dfd0 стокового ядра TB371FC.
++const INITIAL_SETTINGS: &[(u8, u8)] = &[
++    (RESET, 0x00),
++    (ROUTE, 0x80),
++    (0x04, 0x44),
++    (0xa0, 0x02),
++    (USB_RX_EQ, STOCK_USB_RX_EQ),
++    (0x50, 0x20),
++    (0x54, 0x11),
++    (0x5d, 0x66),
++    (0x52, 0x50),
++    (0x55, 0x00),
++    (0x56, 0x00),
++    (0x57, 0x00),
++    (0x58, 0x00),
++    (0x59, 0x00),
++    (0x5a, 0x00),
++    (0x5b, 0x00),
++    (0x5e, 0x06),
++    (0x5f, 0x00),
++    (0x60, 0x00),
++    (0x61, 0x03),
++    (0x65, 0x40),
++    (0x66, 0x00),
++    (0x67, 0x03),
++    (0x75, 0x0c),
++    (0x77, 0x00),
++    (0x78, 0x7c),
++];
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++enum Mode {
++    Safe,
++    Usb,
++    Dp,
++    UsbAndDp,
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++enum Orientation {
++    Detached,
++    Normal,
++    Reverse,
++}
++
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++enum Route {
++    Off,
++    Connected(Mode, Orientation),
++}
++
++impl Route {
++    fn register_value(self) -> u8 {
++        let Self::Connected(mode, orientation) = self else {
++            return 0x80;
++        };
++        let route = match mode {
++            Mode::Safe => 0x80,
++            Mode::Usb => 0xc0,
++            Mode::Dp => 0xa0,
++            Mode::UsbAndDp => 0xe0,
++        };
++        if orientation == Orientation::Reverse {
++            route | ROUTE_REVERSE
++        } else {
++            route
++        }
++    }
++}
++
++struct Chip(NonNull<b::i2c_client>);
++
++// SAFETY: I²C доступен из любого потока. Указатель хранится под PORT и
++// удаляется под тем же замком до выхода из remove.
++unsafe impl Send for Chip {}
++
++impl Chip {
++    fn read(&self, register: u8) -> Result<u8> {
++        // SAFETY: Клиент действителен на время probe и всех вызовов под PORT.
++        let result = unsafe { b::i2c_smbus_read_byte_data(self.0.as_ptr(), register) };
++        if result < 0 {
++            return Err(Error::from_errno(result));
++        }
++        Ok(result as u8)
++    }
++
++    fn write(&self, register: u8, value: u8) -> Result {
++        // SAFETY: Клиент действителен на время probe и всех вызовов под PORT.
++        let result = unsafe { b::i2c_smbus_write_byte_data(self.0.as_ptr(), register, value) };
++        if result < 0 {
++            pr_err!(
++                "spinel_ps5169: write reg {:#04x} failed: {}\n",
++                register,
++                result
++            );
++            return Err(Error::from_errno(result));
++        }
++        Ok(())
++    }
++
++    fn write_all(&self, settings: &[(u8, u8)]) -> Result {
++        for &(register, value) in settings {
++            self.write(register, value)?;
++        }
++        Ok(())
++    }
++
++    fn initialize(&self) -> Result {
++        let read_id = |register| {
++            self.read(register).map_err(|error| {
++                // На TB371FC раннее чтение может истечь по тайм-ауту.
++                // После запуска остальных поставщиков тот же клиент отвечает.
++                if error == ETIMEDOUT {
++                    EPROBE_DEFER
++                } else {
++                    error
++                }
++            })
++        };
++        if u16::from_le_bytes([read_id(CHIP_ID_LOW)?, read_id(CHIP_ID_HIGH)?]) != CHIP_ID {
++            return Err(ENODEV);
++        }
++        self.write(RESET, 0x80)?;
++        fsleep(Delta::from_millis(10));
++        self.write_all(INITIAL_SETTINGS)
++    }
++
++    fn disable(&self, previous: Option<Route>) -> Result {
++        // Таблицы отключения стока, 0x228e03c, 0x228e060 и 0x228e087.
++        let settings: &[(u8, u8)] = match previous {
++            Some(Route::Off) => return Ok(()),
++            Some(Route::Connected(Mode::Usb, _)) => &[(0x8d, 0x00), (0x90, 0x00)],
++            Some(Route::Connected(Mode::Dp, _)) => &[(0xa0, 0x02), (0xa1, 0x00)],
++            _ => &[(0xa0, 0x02), (0x8d, 0x00), (0x90, 0x00), (0xa1, 0x00)],
++        };
++        self.write(ROUTE, 0x80)?;
++        self.write_all(settings)
++    }
++
++    fn enable(&self, mode: Mode, orientation: Orientation) -> Result {
++        // Таблицы включения стока, 0x228e024–0x228e030, 0x228e048–0x228e054
++        // и 0x228e069–0x228e078.
++        let settings: &[(u8, u8)] = match mode {
++            Mode::Usb => &[(0x8d, 0x01), (0x90, 0x01)],
++            Mode::Dp => &[(0xa0, 0x00), (0xa1, 0x04)],
++            Mode::UsbAndDp => &[(0x8d, 0x01), (0x90, 0x01), (0xa0, 0x00), (0xa1, 0x04)],
++            Mode::Safe => return Err(EINVAL),
++        };
++        self.write(ROUTE, Route::Connected(mode, orientation).register_value())?;
++        self.write_all(settings)
++    }
++}
++
++struct Port {
++    chip: Chip,
++    orientation: Orientation,
++    mode: Mode,
++    applied: Option<Route>,
++    switch: usize,
++    retimer: usize,
++}
++
++impl Port {
++    fn apply(&mut self, mode: Mode, orientation: Orientation) -> Result {
++        let next = match (mode, orientation) {
++            (Mode::Safe, _) | (_, Orientation::Detached) => Route::Off,
++            _ => Route::Connected(mode, orientation),
++        };
++        self.mode = mode;
++        self.orientation = orientation;
++        if self.applied == Some(next) {
++            return Ok(());
++        }
++
++        let previous = self.applied.take();
++        if let Err(error) = self.chip.disable(previous) {
++            pr_err!(
++                "spinel_ps5169: disable before {:?} failed: {:?}\n",
++                next,
++                error
++            );
++            return Err(error);
++        }
++        if let Route::Connected(mode, orientation) = next {
++            if let Err(error) = self.chip.enable(mode, orientation) {
++                pr_err!("spinel_ps5169: enable {:?} failed: {:?}\n", next, error);
++                return Err(error);
++            }
++        }
++        self.applied = Some(next);
++        pr_info!("spinel_ps5169: {:?}\n", next);
++        Ok(())
++    }
++
++    #[cfg(CONFIG_PM_SLEEP)]
++    fn resume(&mut self) -> Result {
++        let applied = self.applied.take();
++        let route = self.chip.read(ROUTE)?;
++        // Если чип сохранил маршрут и настройку USB RX, действующую линию
++        // можно оставить в покое. После сброса восстанавливаем базовую настройку.
++        if applied.is_some_and(|applied| applied.register_value() == route)
++            && self.chip.read(USB_RX_EQ)? == STOCK_USB_RX_EQ
++        {
++            self.applied = applied;
++            return Ok(());
++        }
++        self.chip.initialize()?;
++        self.apply(self.mode, self.orientation)
++    }
++}
++
++global_lock! {
++    // SAFETY: Инициализируется до регистрации I²C-драйвера.
++    unsafe(uninit) static PORT: Mutex<Option<Port>> = None;
++}
++
++extern "C" fn set_orientation(
++    switch: *mut b::typec_switch_dev,
++    orientation: b::typec_orientation,
++) -> i32 {
++    let orientation = match orientation {
++        b::typec_orientation_TYPEC_ORIENTATION_NONE => Orientation::Detached,
++        b::typec_orientation_TYPEC_ORIENTATION_NORMAL => Orientation::Normal,
++        b::typec_orientation_TYPEC_ORIENTATION_REVERSE => Orientation::Reverse,
++        _ => return EINVAL.to_errno(),
++    };
++    let mut slot = PORT.lock();
++    let Some(port) = slot.as_mut().filter(|port| port.switch == switch.addr()) else {
++        return ENODEV.to_errno();
++    };
++    // TCPM задаёт ориентацию раньше USB-роли, в том числе при подключении
++    // без PD. При повторном уведомлении сохраняем выбранный режим DP.
++    let mode = match (port.orientation, orientation) {
++        (_, Orientation::Detached) => Mode::Safe,
++        (Orientation::Detached, _) => Mode::Usb,
++        _ => port.mode,
++    };
++    port.apply(mode, orientation)
++        .map_or_else(Error::to_errno, |()| 0)
++}
++
++extern "C" fn set_mode(retimer: *mut b::typec_retimer, state: *mut b::typec_retimer_state) -> i32 {
++    // SAFETY: Type-C core держит состояние и altmode живыми до возврата.
++    let state = unsafe { &*state };
++    let mode = match state.mode as u32 {
++        b::TYPEC_STATE_USB => Mode::Usb,
++        b::TYPEC_STATE_SAFE => Mode::Safe,
++        pin => {
++            // SAFETY: Поле alt может быть NULL, иначе указывает на живой altmode.
++            let Some(alt) = (unsafe { state.alt.as_ref() }) else {
++                return -(b::EOPNOTSUPP as i32);
++            };
++            if u32::from(alt.svid) != b::USB_TYPEC_DP_SID {
++                return -(b::EOPNOTSUPP as i32);
++            }
++            match pin {
++                b::TYPEC_DP_STATE_C | b::TYPEC_DP_STATE_E => Mode::Dp,
++                b::TYPEC_DP_STATE_D | b::TYPEC_DP_STATE_F => Mode::UsbAndDp,
++                _ => return -(b::EOPNOTSUPP as i32),
++            }
++        }
++    };
++    let mut slot = PORT.lock();
++    let Some(port) = slot.as_mut().filter(|port| port.retimer == retimer.addr()) else {
++        return ENODEV.to_errno();
++    };
++    port.apply(mode, port.orientation)
++        .map_or_else(Error::to_errno, |()| 0)
++}
++
++#[cfg(CONFIG_PM_SLEEP)]
++extern "C" fn resume(dev: *mut b::device) -> i32 {
++    let mut slot = PORT.lock();
++    let Some(port) = slot.as_mut() else {
++        return ENODEV.to_errno();
++    };
++    // SAFETY: Клиент I²C действителен, пока он опубликован под PORT.
++    if unsafe { ptr::addr_of_mut!((*port.chip.0.as_ptr()).dev) } != dev {
++        return ENODEV.to_errno();
++    }
++    port.resume().map_or_else(Error::to_errno, |()| 0)
++}
++
++#[pin_data]
++struct Ps5169 {
++    switch: *mut b::typec_switch_dev,
++    retimer: *mut b::typec_retimer,
++}
++
++// SAFETY: Регистрации снимаются из unbind. Обработчики Type-C обращаются
++// к состоянию только под PORT и не разыменовывают эти указатели.
++unsafe impl Send for Ps5169 {}
++
++kernel::of_device_table!(
++    OF_TABLE,
++    <Ps5169 as i2c::Driver>::IdInfo,
++    [(of::DeviceId::new(c"lenovo,spinel-ps5169"), ())]
++);
++
++impl i2c::Driver for Ps5169 {
++    type Data<'bound> = Self;
++    type IdInfo = ();
++    const OF_ID_TABLE: Option<of::IdTable<Self::IdInfo>> = Some(&OF_TABLE);
++    #[cfg(CONFIG_PM_SLEEP)]
++    const PM_OPS: Option<&'static b::dev_pm_ops> = Some(&b::dev_pm_ops {
++        resume: Some(resume),
++        restore: Some(resume),
++        // SAFETY: Все поля dev_pm_ops — обнуляемые указатели на функции.
++        ..unsafe { core::mem::zeroed() }
++    });
++
++    fn probe(client: &i2c::I2cClient<Core<'_>>, _: Option<&()>) -> impl PinInit<Self, Error> {
++        try_pin_init!(Self {
++            switch: ptr::null_mut(),
++            retimer: ptr::null_mut(),
++        })
++        .pin_chain(move |this| {
++            *this.get_mut() = Self::register(client)?;
++            Ok(())
++        })
++    }
++
++    fn unbind(_: &i2c::I2cClient<Core<'_>>, this: Pin<&Self>) {
++        let mut slot = PORT.lock();
++        if let Some(mut port) = slot.take() {
++            let _ = port.apply(Mode::Safe, Orientation::Detached);
++        }
++        drop(slot);
++        // SAFETY: Указатели получены успешной регистрацией и снимаются один раз.
++        unsafe {
++            b::typec_switch_unregister(this.switch);
++            b::typec_retimer_unregister(this.retimer);
++        }
++    }
++}
++
++impl Ps5169 {
++    fn register(client: &i2c::I2cClient<Core<'_>>) -> Result<Self> {
++        let mut slot = PORT.lock();
++        if slot.is_some() {
++            return Err(EBUSY);
++        }
++        let raw = client.as_raw();
++        let chip = Chip(NonNull::new(raw).ok_or(ENODEV)?);
++        chip.initialize()?;
++        // SAFETY: Клиент и его fwnode действительны до отвязки драйвера.
++        let (dev, fwnode) = unsafe { (ptr::addr_of_mut!((*raw).dev), (*raw).dev.fwnode) };
++        let switch_desc = b::typec_switch_desc {
++            fwnode,
++            set: Some(set_orientation),
++            name: ptr::null(),
++            drvdata: ptr::null_mut(),
++        };
++        let retimer_desc = b::typec_retimer_desc {
++            fwnode,
++            set: Some(set_mode),
++            name: ptr::null(),
++            drvdata: ptr::null_mut(),
++        };
++        // Сначала retimer. После появления orientation-switch TCPM сможет
++        // зарегистрировать порт и сразу запросить retimer для DP Alt Mode.
++        // SAFETY: Type-C core копирует дескрипторы при регистрации.
++        let retimer = from_err_ptr(unsafe { b::typec_retimer_register(dev, &retimer_desc) })?;
++        // SAFETY: Родитель и fwnode принадлежат живому I²C-клиенту.
++        let switch = match from_err_ptr(unsafe { b::typec_switch_register(dev, &switch_desc) }) {
++            Ok(switch) => switch,
++            Err(error) => {
++                drop(slot);
++                // SAFETY: retimer получен успешной регистрацией выше.
++                unsafe { b::typec_retimer_unregister(retimer) };
++                return Err(error);
++            }
++        };
++        *slot = Some(Port {
++            chip,
++            mode: Mode::Safe,
++            orientation: Orientation::Detached,
++            applied: Some(Route::Off),
++            switch: switch.addr(),
++            retimer: retimer.addr(),
++        });
++        pr_info!("spinel_ps5169: initialized\n");
++        Ok(Self { switch, retimer })
++    }
++}
++
++#[pin_data]
++struct SpinelModule {
++    #[pin]
++    _driver: driver::Registration<i2c::Adapter<Ps5169>>,
++}
++
++impl InPlaceModule for SpinelModule {
++    fn init(module: &'static ThisModule) -> impl PinInit<Self, Error> {
++        // SAFETY: Вызывается однократно до публикации обратных вызовов.
++        unsafe { PORT.init() };
++        try_pin_init!(Self {
++            _driver <- driver::Registration::new(<Self as ModuleMetadata>::NAME, module),
++        })
++    }
++}
++
++module! {
++    type: SpinelModule,
++    name: "spinel_ps5169",
++    authors: ["Spinel project"],
++    description: "Lenovo TB371FC PS5169 USB-C redriver",
++    license: "GPL",
++}
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+index 89eec20a2064ce921ff404489676589f78653295..605aa15896cfcf4188d00fd4757599a8c74c4170 100644
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -15,6 +15,8 @@
+ #include <linux/minmax.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
++#include <linux/notifier.h>
++#include <linux/of.h>
+ #include <linux/power_supply.h>
+ #include <linux/proc_fs.h>
+ #include <linux/property.h>
+@@ -3559,6 +3561,67 @@ static void tcpm_aug_supply_req_complete(struct tcpm_port *port, int result)
+ 	}
+ }
+ 
++static BLOCKING_NOTIFIER_HEAD(tcpm_fixed_pd_notifiers);
++static inline enum tcpm_state hard_reset_state(struct tcpm_port *port);
++
++#define SPINEL_PPS_MAX_MA	2800
++#define SPINEL_PPS_MIN_MW	5000
++
++static bool tcpm_spinel_power_path(struct tcpm_port *port)
++{
++	return of_machine_is_compatible("lenovo,spinel") &&
++	       device_is_compatible(port->dev, "qcom,pm8150b-typec");
++}
++
++static unsigned int tcpm_pps_operating_mw(struct tcpm_port *port)
++{
++	if (tcpm_spinel_power_path(port))
++		return min(port->operating_snk_mw, SPINEL_PPS_MIN_MW);
++
++	return port->operating_snk_mw;
++}
++
++void tcpm_unregister_fixed_pd_notifier(struct notifier_block *notifier)
++{
++	blocking_notifier_chain_unregister(&tcpm_fixed_pd_notifiers, notifier);
++}
++EXPORT_SYMBOL_GPL(tcpm_unregister_fixed_pd_notifier);
++
++static int tcpm_fixed_pd_notify(struct tcpm_port *port,
++				enum tcpm_fixed_pd_event event, u32 voltage_mv,
++				u32 current_ma)
++{
++	struct tcpm_fixed_pd_transition transition = {
++		.psy = port->psy,
++		.voltage_mv = voltage_mv,
++		.current_ma = current_ma,
++	};
++	int ret;
++
++	if (event == TCPM_PPS_VALIDATE && tcpm_spinel_power_path(port) &&
++	    current_ma > SPINEL_PPS_MAX_MA)
++		return -ERANGE;
++
++	ret = blocking_notifier_call_chain(&tcpm_fixed_pd_notifiers, event, &transition);
++	if (ret == NOTIFY_DONE && event >= TCPM_PPS_VALIDATE && tcpm_spinel_power_path(port))
++		ret = notifier_from_errno(-EOPNOTSUPP);
++	ret = notifier_to_errno(ret);
++	if (ret)
++		tcpm_log(port, "PD power path: event %d, %u mV, error %d",
++			 event, voltage_mv, ret);
++	return ret;
++}
++
++static int tcpm_fixed_pd_power_ready(struct tcpm_port *port)
++{
++	if (port->spr_avs_data.active)
++		return 0;
++
++	return tcpm_fixed_pd_notify(port, port->pps_data.active ?
++				    TCPM_PPS_POWER_READY : TCPM_FIXED_PD_POWER_READY,
++				    port->req_supply_voltage, port->req_current_limit);
++}
++
+ static void tcpm_pd_ctrl_request(struct tcpm_port *port,
+ 				 const struct pd_message *msg,
+ 				 enum tcpm_transmit_type rx_sop_type)
+@@ -3593,6 +3656,10 @@ static void tcpm_pd_ctrl_request(struct tcpm_port *port,
+ 		switch (port->state) {
+ 		case SNK_TRANSITION_SINK:
+ 			if (port->vbus_present) {
++				if (tcpm_fixed_pd_power_ready(port)) {
++					tcpm_set_state(port, hard_reset_state(port), 0);
++					break;
++				}
+ 				tcpm_set_current_limit(port,
+ 						       port->req_current_limit,
+ 						       port->req_supply_voltage);
+@@ -3728,11 +3795,23 @@ static void tcpm_pd_ctrl_request(struct tcpm_port *port,
+ 	case PD_CTRL_ACCEPT:
+ 		switch (port->state) {
+ 		case SNK_NEGOTIATE_CAPABILITIES:
++			if (tcpm_fixed_pd_notify(port, TCPM_FIXED_PD_ACCEPTED,
++						 port->req_supply_voltage,
++						 port->req_current_limit)) {
++				tcpm_set_state(port, hard_reset_state(port), 0);
++				break;
++			}
+ 			port->pps_data.active = false;
+ 			port->spr_avs_data.active = false;
+ 			tcpm_set_state(port, SNK_TRANSITION_SINK, 0);
+ 			break;
+ 		case SNK_NEGOTIATE_PPS_CAPABILITIES:
++			if (tcpm_fixed_pd_notify(port, TCPM_PPS_ACCEPTED,
++						 port->pps_data.req_out_volt,
++						 port->pps_data.req_op_curr)) {
++				tcpm_set_state(port, hard_reset_state(port), 0);
++				break;
++			}
+ 			port->pps_data.active = true;
+ 			port->pps_data.min_volt = port->pps_data.req_min_volt;
+ 			port->pps_data.max_volt = port->pps_data.req_max_volt;
+@@ -4570,6 +4649,7 @@ static int tcpm_pd_send_request(struct tcpm_port *port)
+ static int tcpm_pd_build_pps_request(struct tcpm_port *port, u32 *rdo)
+ {
+ 	unsigned int out_mv, op_ma, op_mw, max_mv, max_ma, flags;
++	unsigned int operating_mw = tcpm_pps_operating_mw(port);
+ 	unsigned int src_pdo_index;
+ 
+ 	src_pdo_index = tcpm_pd_select_pps_apdo(port);
+@@ -4584,22 +4664,22 @@ static int tcpm_pd_build_pps_request(struct tcpm_port *port, u32 *rdo)
+ 	flags = RDO_USB_COMM | RDO_NO_SUSPEND;
+ 
+ 	op_mw = (op_ma * out_mv) / 1000;
+-	if (op_mw < port->operating_snk_mw) {
++	if (op_mw < operating_mw) {
+ 		/*
+ 		 * Try raising current to meet power needs. If that's not enough
+ 		 * then try upping the voltage. If that's still not enough
+ 		 * then we've obviously chosen a PPS APDO which really isn't
+ 		 * suitable so abandon ship.
+ 		 */
+-		op_ma = (port->operating_snk_mw * 1000) / out_mv;
+-		if ((port->operating_snk_mw * 1000) % out_mv)
++		op_ma = (operating_mw * 1000) / out_mv;
++		if ((operating_mw * 1000) % out_mv)
+ 			++op_ma;
+ 		op_ma += RDO_PROG_CURR_MA_STEP - (op_ma % RDO_PROG_CURR_MA_STEP);
+ 
+ 		if (op_ma > max_ma) {
+ 			op_ma = max_ma;
+-			out_mv = (port->operating_snk_mw * 1000) / op_ma;
+-			if ((port->operating_snk_mw * 1000) % op_ma)
++			out_mv = (operating_mw * 1000) / op_ma;
++			if ((operating_mw * 1000) % op_ma)
+ 				++out_mv;
+ 			out_mv += RDO_PROG_VOLT_MV_STEP -
+ 				  (out_mv % RDO_PROG_VOLT_MV_STEP);
+@@ -4689,6 +4769,10 @@ static int tcpm_pd_send_aug_supply_request(struct tcpm_port *port,
+ 
+ 	if (type == PD_PPS) {
+ 		ret = tcpm_pd_build_pps_request(port, &rdo);
++		if (!ret)
++			ret = tcpm_fixed_pd_notify(port, TCPM_PPS_VALIDATE,
++						   port->pps_data.req_out_volt,
++						   port->pps_data.req_op_curr);
+ 	} else if (type == PD_SPR_AVS) {
+ 		ret = tcpm_pd_build_spr_avs_request(port, &rdo);
+ 	} else {
+@@ -4947,6 +5031,7 @@ static void tcpm_reset_port(struct tcpm_port *port)
+ 
+ 	port->tcpc->set_pd_rx(port->tcpc, false);
+ 	tcpm_init_vbus(port);	/* also disables charging */
++	tcpm_fixed_pd_notify(port, TCPM_FIXED_PD_RESET, VSAFE5V, 0);
+ 	tcpm_init_vconn(port);
+ 	tcpm_set_current_limit(port, 0, 0);
+ 	tcpm_set_polarity(port, TYPEC_POLARITY_CC1);
+@@ -5951,6 +6036,10 @@ static void run_state_machine(struct tcpm_port *port)
+ 		 * Similar, dual-mode ports in source mode should transition
+ 		 * to PE_SNK_Transition_to_default.
+ 		 */
++		if (tcpm_fixed_pd_notify(port, TCPM_FIXED_PD_RESET, VSAFE5V, 0)) {
++			tcpm_set_state(port, ERROR_RECOVERY, 0);
++			break;
++		}
+ 		if (port->pd_capable) {
+ 			tcpm_set_current_limit(port,
+ 					       tcpm_get_current_limit(port),
+@@ -6071,6 +6160,10 @@ static void run_state_machine(struct tcpm_port *port)
+ 			tcpm_set_state(port, ERROR_RECOVERY, PD_T_RECEIVER_RESPONSE);
+ 		break;
+ 	case FR_SWAP_SNK_SRC_SOURCE_VBUS_APPLIED:
++		if (tcpm_fixed_pd_notify(port, TCPM_FIXED_PD_RESET, VSAFE5V, 0)) {
++			tcpm_set_state(port, ERROR_RECOVERY, 0);
++			break;
++		}
+ 		tcpm_set_pwr_role(port, TYPEC_SOURCE);
+ 		if (tcpm_pd_send_control(port, PD_CTRL_PS_RDY, TCPC_TX_SOP)) {
+ 			tcpm_set_state(port, ERROR_RECOVERY, 0);
+@@ -6153,6 +6246,10 @@ static void run_state_machine(struct tcpm_port *port)
+ 		tcpm_set_state(port, ERROR_RECOVERY, port->timings.ps_src_off_time);
+ 		break;
+ 	case PR_SWAP_SNK_SRC_SOURCE_ON:
++		if (tcpm_fixed_pd_notify(port, TCPM_FIXED_PD_RESET, VSAFE5V, 0)) {
++			tcpm_set_state(port, ERROR_RECOVERY, 0);
++			break;
++		}
+ 		tcpm_enable_auto_vbus_discharge(port, true);
+ 		tcpm_set_cc(port, tcpm_rp_cc(port));
+ 		tcpm_set_vbus(port, true);
+@@ -6608,6 +6705,10 @@ static void _tcpm_pd_vbus_on(struct tcpm_port *port)
+ 
+ 	switch (port->state) {
+ 	case SNK_TRANSITION_SINK_VBUS:
++		if (tcpm_fixed_pd_power_ready(port)) {
++			tcpm_set_state(port, hard_reset_state(port), 0);
++			break;
++		}
+ 		port->explicit_contract = true;
+ 		tcpm_set_state(port, SNK_READY, 0);
+ 		break;
+@@ -7282,7 +7383,7 @@ static int tcpm_aug_set_op_curr(struct tcpm_port *port, u16 req_op_curr_ma)
+ 			goto port_unlock;
+ 		}
+ 		target_mw = (req_op_curr_ma * port->supply_voltage) / 1000;
+-		if (target_mw < port->operating_snk_mw) {
++		if (target_mw < tcpm_pps_operating_mw(port)) {
+ 			ret = -EINVAL;
+ 			goto port_unlock;
+ 		}
+@@ -7345,7 +7446,7 @@ static int tcpm_aug_set_out_volt(struct tcpm_port *port, u16 req_out_volt_mv)
+ 						     RDO_PROG_VOLT_MV_STEP);
+ 		/* Round down output voltage to align with PPS valid steps */
+ 		target_mw = (port->current_limit * req_out_volt_mv) / 1000;
+-		if (target_mw < port->operating_snk_mw) {
++		if (target_mw < tcpm_pps_operating_mw(port)) {
+ 			ret = -EINVAL;
+ 			goto port_unlock;
+ 		}
+@@ -7434,6 +7535,9 @@ static int tcpm_pps_activate(struct tcpm_port *port, bool activate)
+ 	if (activate) {
+ 		port->pps_data.req_out_volt = port->supply_voltage;
+ 		port->pps_data.req_op_curr = port->current_limit;
++		if (tcpm_spinel_power_path(port))
++			port->pps_data.req_op_curr = min(port->pps_data.req_op_curr,
++						       SPINEL_PPS_MAX_MA);
+ 	}
+ 	mutex_unlock(&port->lock);
+ 
+@@ -8428,6 +8532,57 @@ static int tcpm_psy_prop_writeable(struct power_supply *psy,
+ 
+ static const char *tcpm_psy_name_prefix = "tcpm-source-psy-";
+ 
++int tcpm_register_fixed_pd_notifier(struct power_supply *psy,
++				       struct notifier_block *notifier)
++{
++	struct tcpm_fixed_pd_transition transition = { .psy = psy };
++	struct device *dev = psy->dev.parent;
++	struct tcpm_port *port;
++	bool pending;
++	int ret = -ENODEV;
++
++	if (!dev)
++		return ret;
++
++	/* Keep the TCPC driver and its devm-owned port alive during replay. */
++	device_lock(dev);
++	if (!device_is_bound(dev) || psy->desc->get_property != tcpm_psy_get_prop)
++		goto unlock_device;
++
++	port = power_supply_get_drvdata(psy);
++	mutex_lock(&port->lock);
++	ret = blocking_notifier_chain_register(&tcpm_fixed_pd_notifiers, notifier);
++	if (ret)
++		goto unlock_port;
++
++	/* Replay only to the new listener, under the same lock as PD events. */
++	pending = port->state == SNK_TRANSITION_SINK ||
++		  port->state == SNK_TRANSITION_SINK_VBUS;
++	if (port->pwr_role != TYPEC_SINK || port->spr_avs_data.active ||
++	    (!pending && (port->state != SNK_READY || !port->explicit_contract)))
++		goto unlock_port;
++
++	transition.voltage_mv = pending ? port->req_supply_voltage : port->supply_voltage;
++	transition.current_ma = pending ? port->req_current_limit : port->current_limit;
++	ret = notifier_to_errno(notifier->notifier_call(notifier, port->pps_data.active ?
++			      TCPM_PPS_ACCEPTED : TCPM_FIXED_PD_ACCEPTED, &transition));
++	if (!ret && !pending)
++		ret = notifier_to_errno(notifier->notifier_call(notifier, port->pps_data.active ?
++				      TCPM_PPS_POWER_READY : TCPM_FIXED_PD_POWER_READY, &transition));
++	if (ret) {
++		tcpm_log(port, "PD power path: replay failed, error %d", ret);
++		tcpm_set_state(port, hard_reset_state(port), 0);
++		ret = 0; /* Keep the listener for reset and recovery. */
++	}
++
++unlock_port:
++	mutex_unlock(&port->lock);
++unlock_device:
++	device_unlock(dev);
++	return ret;
++}
++EXPORT_SYMBOL_GPL(tcpm_register_fixed_pd_notifier);
++
+ static int devm_tcpm_psy_register(struct tcpm_port *port)
+ {
+ 	struct power_supply_config psy_cfg = {};
+diff --git a/include/linux/usb/tcpm.h b/include/linux/usb/tcpm.h
+index 93079450bba01fbf978f80bc18d92ef1119d2e2e..29aece234d3df1ce717e53edc01b4fa3e58fbdd0 100644
+--- a/include/linux/usb/tcpm.h
++++ b/include/linux/usb/tcpm.h
+@@ -173,6 +173,32 @@ struct tcpc_dev {
+ };
+ 
+ struct tcpm_port;
++struct notifier_block;
++struct power_supply;
++
++enum tcpm_fixed_pd_event {
++	TCPM_FIXED_PD_ACCEPTED,
++	TCPM_FIXED_PD_POWER_READY,
++	TCPM_FIXED_PD_RESET,
++	TCPM_PPS_VALIDATE,
++	TCPM_PPS_ACCEPTED,
++	TCPM_PPS_POWER_READY,
++};
++
++struct tcpm_fixed_pd_transition {
++	struct power_supply *psy;
++	u32 voltage_mv;
++	u32 current_ma;
++};
++
++/*
++ * Synchronous notifications for board-specific sink power paths. Listeners
++ * must match the port's power supply and must not call back into TCPM.
++ * ACCEPTED and POWER_READY can fail via notifier_from_errno().
++ */
++int tcpm_register_fixed_pd_notifier(struct power_supply *psy,
++				       struct notifier_block *notifier);
++void tcpm_unregister_fixed_pd_notifier(struct notifier_block *notifier);
+ 
+ struct tcpm_port *tcpm_register_port(struct device *dev, struct tcpc_dev *tcpc);
+ void tcpm_unregister_port(struct tcpm_port *port);

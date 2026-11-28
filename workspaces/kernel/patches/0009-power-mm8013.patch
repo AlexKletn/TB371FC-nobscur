@@ -1,0 +1,26 @@
+diff --git a/drivers/power/supply/mm8013.c b/drivers/power/supply/mm8013.c
+index 93c50cff31bca3b7d526d67b22ee1f64e3f29add..9c081acca90917b7ce17ec253f23a9e924d50fdc 100644
+--- a/drivers/power/supply/mm8013.c
++++ b/drivers/power/supply/mm8013.c
+@@ -135,7 +135,20 @@ static int mm8013_get_property(struct power_supply *psy,
+ 		if (ret < 0)
+ 			return ret;
+ 
+-		val->intval = -1000 * (s16)regval;
++		/*
++		 * Знак НЕ переворачиваем.
++		 *
++		 * На TB371FC микросхема сообщает средний ток положительным при
++		 * заряде - измерено чтением регистра 0x14 напрямую: при
++		 * заряжающейся батарее там +3742, а status выдаёт Charging.
++		 *
++		 * Прежнее отрицание давало current_now < 0 при заряде, что
++		 * противоречит принятому в подсистеме питания соглашению
++		 * (положительное - заряд) и путало пользовательское окружение:
++		 * upower показывал "discharging" и "1.6 часа до разряда", хотя
++		 * заряд рос с 68% до 74%.
++		 */
++		val->intval = 1000 * (s16)regval;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CYCLE_COUNT:
+ 		ret = regmap_read(chip->regmap, REG_CYCLE_COUNT, &regval);

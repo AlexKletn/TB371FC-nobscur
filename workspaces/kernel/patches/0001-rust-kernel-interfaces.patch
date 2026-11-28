@@ -1,0 +1,101 @@
+diff --git a/rust/bindings/bindings_helper.h b/rust/bindings/bindings_helper.h
+index 446dbeaf08668b641aaecec04925fd23ea337e38..35ad3fe78523ed0b35e7b60e96e8071880b54bdc 100644
+--- a/rust/bindings/bindings_helper.h
++++ b/rust/bindings/bindings_helper.h
+@@ -28,6 +28,10 @@
+  */
+ #include <linux/hrtimer_types.h>
+ 
++#if defined(CONFIG_TEE) || defined(CONFIG_TEE_MODULE)
++#include <linux/tee_core.h>
++#endif
++
+ #include <linux/acpi.h>
+ #include <linux/gpu_buddy.h>
+ #include <drm/drm_device.h>
+@@ -63,6 +67,9 @@
+ #include <linux/fwctl.h>
+ #include <linux/fs.h>
+ #include <linux/i2c.h>
++#include <linux/usb/typec_dp.h>
++#include <linux/usb/typec_mux.h>
++#include <linux/usb/typec_retimer.h>
+ #include <linux/interrupt.h>
+ #include <linux/io-pgtable.h>
+ #include <linux/ioport.h>
+diff --git a/rust/helpers/page.c b/rust/helpers/page.c
+index f8463fbed2a2670ddfd4c23dc922b46b0913c3a2..bcebca6b176aa451e56adba789899f6fe914715d 100644
+--- a/rust/helpers/page.c
++++ b/rust/helpers/page.c
+@@ -4,6 +4,16 @@
+ #include <linux/highmem.h>
+ #include <linux/mm.h>
+ 
++__rust_helper phys_addr_t rust_helper_page_to_phys(struct page *page)
++{
++	return page_to_phys(page);
++}
++
++__rust_helper struct page *rust_helper_nth_page(struct page *page, unsigned long n)
++{
++	return pfn_to_page(page_to_pfn(page) + n);
++}
++
+ __rust_helper struct page *rust_helper_alloc_pages(gfp_t gfp_mask,
+ 						   unsigned int order)
+ {
+diff --git a/rust/kernel/i2c.rs b/rust/kernel/i2c.rs
+index c084a45b1916ce552a09ccf99a6c9de5d91bbcd1..174a763438d5b99bdada0966cc005c23f9177e6f 100644
+--- a/rust/kernel/i2c.rs
++++ b/rust/kernel/i2c.rs
+@@ -139,6 +139,7 @@ unsafe fn register(
+             (*idrv.get()).id_table = i2c_table;
+             (*idrv.get()).driver.of_match_table = of_table;
+             (*idrv.get()).driver.acpi_match_table = acpi_table;
++            (*idrv.get()).driver.pm = T::PM_OPS.map_or(core::ptr::null(), core::ptr::from_ref);
+         }
+ 
+         // SAFETY: `idrv` is guaranteed to be a valid `DriverType`.
+@@ -327,6 +328,9 @@ pub trait Driver: Send {
+     /// The table of ACPI device ids supported by the driver.
+     const ACPI_ID_TABLE: Option<acpi::IdTable<Self::IdInfo>> = None;
+ 
++    /// Optional device power management callbacks.
++    const PM_OPS: Option<&'static bindings::dev_pm_ops> = None;
++
+     /// I2C driver probe.
+     ///
+     /// Called when a new i2c client is added or discovered.
+@@ -476,7 +480,8 @@ pub struct I2cClient<Ctx: device::DeviceContext = device::Normal>(
+ );
+ 
+ impl<Ctx: device::DeviceContext> I2cClient<Ctx> {
+-    fn as_raw(&self) -> *mut bindings::i2c_client {
++    /// Returns the underlying I²C client for calls into the C kernel API.
++    pub fn as_raw(&self) -> *mut bindings::i2c_client {
+         self.0.get()
+     }
+ }
+diff --git a/rust/kernel/platform.rs b/rust/kernel/platform.rs
+index 8917d4ee499fb30735c90df8afcf506a7ae8df43..6cfeb83248b4a1d34a7da1630d65b845bfdc0604 100644
+--- a/rust/kernel/platform.rs
++++ b/rust/kernel/platform.rs
+@@ -75,6 +75,7 @@ unsafe fn register(
+         // SAFETY: It's safe to set the fields of `struct platform_driver` on initialization.
+         unsafe {
+             (*pdrv.get()).driver.name = name.as_char_ptr();
++            (*pdrv.get()).driver.suppress_bind_attrs = T::SUPPRESS_BIND_ATTRS;
+             (*pdrv.get()).probe = Some(Self::probe_callback);
+             (*pdrv.get()).remove = Some(Self::remove_callback);
+             (*pdrv.get()).driver.of_match_table = of_table;
+@@ -218,6 +219,10 @@ pub trait Driver: Send {
+     /// The table of ACPI device ids supported by the driver.
+     const ACPI_ID_TABLE: Option<acpi::IdTable<Self::IdInfo>> = None;
+ 
++    /// Hide sysfs bind/unbind controls for drivers that cannot be manually detached.
++    /// This does not prevent internal device removal or driver unregistration.
++    const SUPPRESS_BIND_ATTRS: bool = false;
++
+     /// Platform driver probe.
+     ///
+     /// Called when a new platform device is added or discovered.

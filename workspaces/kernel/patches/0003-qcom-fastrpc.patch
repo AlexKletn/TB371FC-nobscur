@@ -1,0 +1,178 @@
+diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
+index adc6f850e753665003ad2e157ce0774f806d7568..3d54aa14047cf6d309818cdeb8b017c8126f212c 100644
+--- a/drivers/misc/fastrpc.c
++++ b/drivers/misc/fastrpc.c
+@@ -41,6 +41,8 @@
+ #define FASTRPC_CTX_MAX (256)
+ #define FASTRPC_INIT_HANDLE	1
+ #define FASTRPC_DSP_UTILITIES_HANDLE	2
++#define FASTRPC_LISTENER_HANDLE		3
++#define FASTRPC_LISTENER_NEXT2_SC	0x04020200
+ /*
+  * Maximum handle value for static handles.
+  * Static handles are pre-defined, fixed numeric values statically assigned
+@@ -251,9 +253,18 @@ struct fastrpc_map {
+ 	u64 len;
+ 	u64 raddr;
+ 	u32 attr;
++	bool legacy_mmap;
+ 	struct kref refcount;
+ };
+ 
++static bool legacy_dma_buf_map;
++module_param(legacy_dma_buf_map, bool, 0400);
++MODULE_PARM_DESC(legacy_dma_buf_map, "Use legacy ADSP mmap for zero-offset static DMA-BUF mappings");
++static bool legacy_cdsp_root_dma_buf_map;
++module_param(legacy_cdsp_root_dma_buf_map, bool, 0400);
++MODULE_PARM_DESC(legacy_cdsp_root_dma_buf_map,
++		 "Use legacy CDSP root PD mmap for zero-offset static DMA-BUF mappings");
++
+ struct fastrpc_invoke_ctx {
+ 	int nscalars;
+ 	int nbufs;
+@@ -1392,7 +1403,13 @@ static int fastrpc_internal_invoke(struc
+ 	if (handle > FASTRPC_MAX_STATIC_HANDLE && fl->pd == USER_PD && fl->poll_mode)
+ 		ctx->is_polled = true;
+ 
+-	err = fastrpc_wait_for_completion(ctx, kernel);
++	/* Keep the listener request pending across suspend. */
++	if (!kernel && fl->cctx->domain_id == SDSP_DOMAIN_ID &&
++	    handle == FASTRPC_LISTENER_HANDLE && sc == FASTRPC_LISTENER_NEXT2_SC)
++		err = wait_for_completion_state(&ctx->work,
++						TASK_INTERRUPTIBLE | TASK_FREEZABLE);
++	else
++		err = fastrpc_wait_for_completion(ctx, kernel);
+ 	if (err)
+ 		goto bail;
+ 
+@@ -2148,6 +2165,7 @@ static int fastrpc_req_mem_unmap_impl(st
+ 	struct fastrpc_invoke_args args[1] = { [0] = { 0 } };
+ 	struct fastrpc_map *map = NULL, *iter, *m;
+ 	struct fastrpc_mem_unmap_req_msg req_msg = { 0 };
++	struct fastrpc_munmap_req_msg legacy_msg = { 0 };
+ 	int err = 0;
+ 	u32 sc;
+ 	struct device *dev = fl->sctx->dev;
+@@ -2175,12 +2193,21 @@ static int fastrpc_req_mem_unmap_impl(st
+ 	args[0].ptr = (u64) (uintptr_t) &req_msg;
+ 	args[0].length = sizeof(req_msg);
+ 
+-	sc = FASTRPC_SCALARS(FASTRPC_RMID_INIT_MEM_UNMAP, 1, 0);
++	if (map->legacy_mmap) {
++		legacy_msg.client_id = fl->client_id;
++		legacy_msg.vaddr = map->raddr;
++		legacy_msg.size = map->len;
++		args[0].ptr = (u64)(uintptr_t)&legacy_msg;
++		args[0].length = sizeof(legacy_msg);
++		sc = FASTRPC_SCALARS(FASTRPC_RMID_INIT_MUNMAP, 1, 0);
++	} else {
++		sc = FASTRPC_SCALARS(FASTRPC_RMID_INIT_MEM_UNMAP, 1, 0);
++	}
+ 	err = fastrpc_internal_invoke(fl, true, FASTRPC_INIT_HANDLE, sc,
+ 				      &args[0]);
+ 	if (err) {
+ 		dev_err(dev, "unmmap\tpt fd = %d, 0x%09llx error\n",  map->fd, map->raddr);
+-		return err;
++		return map->legacy_mmap && err > 0 ? -EREMOTEIO : err;
+ 	}
+ 	fastrpc_map_put(map);
+ 
+@@ -2201,18 +2228,25 @@ static int fastrpc_req_mem_map(struct fa
+ {
+ 	struct fastrpc_invoke_args args[4] = { [0 ... 3] = { 0 } };
+ 	struct fastrpc_mem_map_req_msg req_msg = { 0 };
++	struct fastrpc_mmap_req_msg legacy_msg = { 0 };
+ 	struct fastrpc_mmap_rsp_msg rsp_msg = { 0 };
+ 	struct fastrpc_mem_unmap req_unmap = { 0 };
+ 	struct fastrpc_phy_page pages = { 0 };
+ 	struct fastrpc_mem_map req;
+ 	struct device *dev = fl->sctx->dev;
+ 	struct fastrpc_map *map = NULL;
++	bool use_legacy;
+ 	int err;
+ 	u32 sc;
+ 
+ 	if (copy_from_user(&req, argp, sizeof(req)))
+ 		return -EFAULT;
+ 
++	use_legacy = req.flags == FASTRPC_MAP_STATIC && !req.offset &&
++		     ((legacy_dma_buf_map && fl->cctx->domain_id == ADSP_DOMAIN_ID) ||
++		      (legacy_cdsp_root_dma_buf_map &&
++		       fl->cctx->domain_id == CDSP_DOMAIN_ID && fl->pd == ROOT_PD));
++
+ 	/* create SMMU mapping */
+ 	err = fastrpc_map_create(fl, req.fd, req.length, 0, &map);
+ 	if (err) {
+@@ -2245,21 +2279,45 @@ static int fastrpc_req_mem_map(struct fa
+ 	args[3].length = sizeof(rsp_msg);
+ 
+ 	sc = FASTRPC_SCALARS(FASTRPC_RMID_INIT_MEM_MAP, 3, 1);
++	if (use_legacy) {
++		if (map->raddr) {
++			err = -EBUSY;
++			goto err_invoke;
++		}
++		/* Раскладка fastrpc_mmap_on_dsp из ZUI Spinel. */
++		legacy_msg.client_id = fl->client_id;
++		legacy_msg.flags = req.flags;
++		legacy_msg.vaddr = req.vaddrin;
++		legacy_msg.num = sizeof(pages);
++		args[0].ptr = (u64)(uintptr_t)&legacy_msg;
++		args[0].length = sizeof(legacy_msg);
++		args[2] = args[3];
++		sc = FASTRPC_SCALARS(FASTRPC_RMID_INIT_MMAP, 2, 1);
++	}
+ 	err = fastrpc_internal_invoke(fl, true, FASTRPC_INIT_HANDLE, sc, &args[0]);
+ 	if (err) {
+-		dev_err(dev, "mem mmap error, fd %d, vaddr %llx, size %lld\n",
+-			req.fd, req.vaddrin, map->len);
++		dev_err(dev, "mem mmap error %d, fd %d, vaddr %llx, size %lld\n",
++			err, req.fd, req.vaddrin, map->len);
++		if (use_legacy && (err == -ETIMEDOUT || err == -ERESTARTSYS))
++			return err;
++		if (use_legacy && err > 0)
++			err = -EREMOTEIO;
+ 		goto err_invoke;
+ 	}
+ 
+ 	/* update the buffer to be able to deallocate the memory on the DSP */
+ 	map->raddr = rsp_msg.vaddr;
++	map->legacy_mmap = use_legacy;
++	if (use_legacy && fl->cctx->domain_id == CDSP_DOMAIN_ID)
++		dev_info(dev, "CDSP root PD legacy mmap completed, size %llu\n",
++			 map->len);
+ 
+ 	/* let the client know the address to use */
+ 	req.vaddrout = rsp_msg.vaddr;
+ 
+ 	if (copy_to_user((void __user *)argp, &req, sizeof(req))) {
+ 		/* unmap the memory and release the buffer */
++		req_unmap.fd = req.fd;
+ 		req_unmap.vaddr = (uintptr_t) rsp_msg.vaddr;
+ 		req_unmap.length = map->len;
+ 		fastrpc_req_mem_unmap_impl(fl, &req_unmap);
+@@ -2301,16 +2359,24 @@ static long fastrpc_device_ioctl(struct
+ 		err = fastrpc_dmabuf_alloc(fl, argp);
+ 		break;
+ 	case FASTRPC_IOCTL_MMAP:
++		mutex_lock(&fl->mutex);
+ 		err = fastrpc_req_mmap(fl, argp);
++		mutex_unlock(&fl->mutex);
+ 		break;
+ 	case FASTRPC_IOCTL_MUNMAP:
++		mutex_lock(&fl->mutex);
+ 		err = fastrpc_req_munmap(fl, argp);
++		mutex_unlock(&fl->mutex);
+ 		break;
+ 	case FASTRPC_IOCTL_MEM_MAP:
++		mutex_lock(&fl->mutex);
+ 		err = fastrpc_req_mem_map(fl, argp);
++		mutex_unlock(&fl->mutex);
+ 		break;
+ 	case FASTRPC_IOCTL_MEM_UNMAP:
++		mutex_lock(&fl->mutex);
+ 		err = fastrpc_req_mem_unmap(fl, argp);
++		mutex_unlock(&fl->mutex);
+ 		break;
+ 	case FASTRPC_IOCTL_SET_OPTION:
+ 		err = fastrpc_set_option(fl, argp);

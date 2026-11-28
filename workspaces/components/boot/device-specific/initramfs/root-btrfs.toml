@@ -1,0 +1,8 @@
+[[steps]]
+id = "mount-system-root"
+kind = "mount"
+source = "/dev/root"
+target = "/newroot"
+filesystem = "btrfs"
+flags = ["read-only"]
+options = "subvol=@"

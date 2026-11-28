@@ -1,0 +1,600 @@
+diff --git a/README.md b/README.md
+index 14c22bb..240a2b6 100644
+--- a/README.md
++++ b/README.md
+@@ -40,6 +40,31 @@ host-harvester prepare-firmware /run/host-harvester/socket touch.firmware /lib/f
+ 
+ An import becomes visible only after every entry is saved. Failed imports can be retried on the next run. After a successful import, `collect` skips the source on later boots. Stop the early reader before switching root and start `serve /var/lib/host-harvester /run/host-harvester/socket` in the regular system. A newly created runtime directory and store are private to their owner. Consumers using the path API also need filesystem access to the store. Rust clients can use `SocketReader` and the `StorageReader` trait for paths, text, and file descriptors.
+ 
++## Android logical partitions
++
++Use the physical metadata partition as the source path. Set the logical
++partition name and metadata slot independently. For example, slot 1 may
++contain the active extents for `vendor_a`.
++
++```toml
++[[sources]]
++path = "/dev/disk/by-partlabel/super"
++filesystem = "ext4"
++logical_partition = { name = "vendor_a", slot = 1 }
++
++[[sources.entries]]
++key = "touch.firmware"
++path = "firmware/novatek_ts_tm_fw_6.bin"
++kind = "file"
++```
++
++The runtime needs `lpdump`, `dmsetup`, the kernel device-mapper driver and
++mount privileges. Backing devices other than the metadata device must be
++available by GPT partition label. The source is mapped and mounted read-only
++for collection and released afterwards. For a partition flagged updated
++by a Virtual A/B snapshot, use Android's already assembled block device as a
++regular filesystem source.
++
+ ## Workspace crates
+ 
+ - [`hharvester-mount`](crates/hharvester-mount/)
+diff --git a/README.ru.md b/README.ru.md
+index 6e1241d..09a7d40 100644
+--- a/README.ru.md
++++ b/README.ru.md
+@@ -40,6 +40,31 @@ host-harvester prepare-firmware /run/host-harvester/socket touch.firmware /lib/f
+ 
+ Импорт становится доступен после сохранения всех записей. Неудачный импорт можно повторить. После успешного импорта `collect` пропускает исходные разделы при следующих запусках. Остановите ранний сервис перед сменой корня. В обычной системе запустите `serve /var/lib/host-harvester /run/host-harvester/socket`. Новые каталог сокета и хранилище по умолчанию доступны владельцу. Потребителям, использующим пути, также нужны права на чтение файлов хранилища. Rust-клиенты могут использовать `SocketReader` и интерфейс `StorageReader`.
+ 
++## Логические разделы Android
++
++Укажите физический раздел с метаданными LP в `path`, а имя логического
++раздела и номер слота метаданных в `logical_partition`. Например, в слоте
++метаданных 1 на TB371FC доступен `vendor_a`.
++
++```toml
++[[sources]]
++path = "/dev/disk/by-partlabel/super"
++filesystem = "ext4"
++logical_partition = { name = "vendor_a", slot = 1 }
++
++[[sources.entries]]
++key = "touch.firmware"
++path = "firmware/novatek_ts_tm_fw_6.bin"
++kind = "file"
++```
++
++Для такого источника нужны `lpdump`, `dmsetup`, драйвер device-mapper в
++ядре и права на монтирование. Дополнительные физические устройства ищутся
++по GPT-меткам. Временное устройство создаётся и монтируется только для
++чтения. После сборки данных монтирование и устройство снимаются. Для
++раздела, помеченного как обновлённый через Virtual A/B snapshot, укажите
++уже собранное Android блочное устройство как обычный источник.
++
+ ## Крейты workspace
+ 
+ - [`hharvester-mount`](crates/hharvester-mount/)
+diff --git a/crates/hharvester-mount/src/command.rs b/crates/hharvester-mount/src/command.rs
+new file mode 100644
+index 0000000..aff115a
+--- /dev/null
++++ b/crates/hharvester-mount/src/command.rs
+@@ -0,0 +1,17 @@
++use std::{
++    io,
++    process::{Command, Output},
++};
++
++pub(super) fn run(command: &mut Command) -> io::Result<Output> {
++    let output = command.output()?;
++    if output.status.success() {
++        return Ok(output);
++    }
++    Err(io::Error::other(format!(
++        "{} failed ({}): {}",
++        command.get_program().to_string_lossy(),
++        output.status,
++        String::from_utf8_lossy(&output.stderr).trim(),
++    )))
++}
+diff --git a/crates/hharvester-mount/src/lib.rs b/crates/hharvester-mount/src/lib.rs
+index bd1a647..9d0e0fe 100644
+--- a/crates/hharvester-mount/src/lib.rs
++++ b/crates/hharvester-mount/src/lib.rs
+@@ -1,5 +1,13 @@
+ #[cfg(target_os = "linux")]
++mod command;
++#[cfg(target_os = "linux")]
++mod logical_disk;
++#[cfg(target_os = "linux")]
++mod lp_layout;
++#[cfg(target_os = "linux")]
+ mod mounted_disk;
+ 
++#[cfg(target_os = "linux")]
++pub use logical_disk::LogicalDisk;
+ #[cfg(target_os = "linux")]
+ pub use mounted_disk::{MountedDisk, open_file_beneath, read_file_beneath};
+diff --git a/crates/hharvester-mount/src/logical_disk.rs b/crates/hharvester-mount/src/logical_disk.rs
+new file mode 100644
+index 0000000..e9f846e
+--- /dev/null
++++ b/crates/hharvester-mount/src/logical_disk.rs
+@@ -0,0 +1,120 @@
++use std::{
++    fmt::Write,
++    fs, io,
++    os::unix::fs::{FileTypeExt, MetadataExt},
++    path::{Component, Path, PathBuf},
++    process::Command,
++    sync::atomic::{AtomicU64, Ordering},
++};
++
++use nix::sys::stat::{major, minor};
++
++use super::{
++    command::run,
++    lp_layout::{ExtentTarget, Layout},
++};
++
++static NEXT_MAPPING: AtomicU64 = AtomicU64::new(0);
++
++pub struct LogicalDisk {
++    name: String,
++    path: PathBuf,
++    mapped: bool,
++}
++
++impl LogicalDisk {
++    pub fn open(super_device: &Path, name: &str, slot: u32) -> io::Result<Self> {
++        block_device_number(super_device)?;
++        let dump = run(Command::new("lpdump")
++            .env("LC_ALL", "C")
++            .args(["--slot", &slot.to_string(), "--"])
++            .arg(super_device))?;
++        let dump = std::str::from_utf8(&dump.stdout).map_err(io::Error::other)?;
++        let layout = Layout::parse(dump, name)?;
++        let table = mapping_table(super_device, layout)?;
++        let serial = NEXT_MAPPING.fetch_add(1, Ordering::Relaxed);
++        let name = format!("host-harvester-{}-{serial}", std::process::id());
++        run(Command::new("dmsetup").args([
++            "create",
++            "--readonly",
++            "--noudevsync",
++            &name,
++            "--table",
++            &table,
++        ]))?;
++        let disk = Self {
++            path: Path::new("/dev/mapper").join(&name),
++            name,
++            mapped: true,
++        };
++        run(Command::new("dmsetup").args(["mknodes", &disk.name]))?;
++        Ok(disk)
++    }
++
++    pub fn path(&self) -> &Path {
++        &self.path
++    }
++
++    pub fn close(&mut self) -> io::Result<()> {
++        if self.mapped {
++            run(Command::new("dmsetup").args([
++                "remove",
++                "--deferred",
++                "--noudevsync",
++                &self.name,
++            ]))?;
++            self.mapped = false;
++        }
++        Ok(())
++    }
++}
++
++impl Drop for LogicalDisk {
++    fn drop(&mut self) {
++        let _ = self.close();
++    }
++}
++
++fn mapping_table(super_device: &Path, layout: Layout<'_>) -> io::Result<String> {
++    let mut table = String::new();
++    for extent in layout.extents {
++        let target = match extent.target {
++            ExtentTarget::Zero => String::from("zero"),
++            ExtentTarget::Linear { device, offset } => {
++                let number = if device == layout.metadata_device {
++                    block_device_number(super_device)?
++                } else {
++                    let path = Path::new(device);
++                    if !matches!(path.components().next(), Some(Component::Normal(_)))
++                        || path.file_name() != Some(path.as_os_str())
++                    {
++                        return Err(io::Error::new(
++                            io::ErrorKind::InvalidData,
++                            "invalid LP device name",
++                        ));
++                    }
++                    block_device_number(&Path::new("/dev/disk/by-partlabel").join(path))?
++                };
++                format!("linear {number} {offset}")
++            }
++        };
++        writeln!(table, "{} {} {target}", extent.start, extent.sectors)
++            .map_err(io::Error::other)?;
++    }
++    Ok(table)
++}
++
++fn block_device_number(path: &Path) -> io::Result<String> {
++    let metadata = fs::metadata(path)?;
++    if !metadata.file_type().is_block_device() {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidInput,
++            "expected a block device",
++        ));
++    }
++    Ok(format!(
++        "{}:{}",
++        major(metadata.rdev()),
++        minor(metadata.rdev())
++    ))
++}
+diff --git a/crates/hharvester-mount/src/lp_layout.rs b/crates/hharvester-mount/src/lp_layout.rs
+new file mode 100644
+index 0000000..40e05f5
+--- /dev/null
++++ b/crates/hharvester-mount/src/lp_layout.rs
+@@ -0,0 +1,116 @@
++use std::io;
++
++pub(super) enum ExtentTarget<'a> {
++    Linear { device: &'a str, offset: u64 },
++    Zero,
++}
++
++pub(super) struct Extent<'a> {
++    pub start: u64,
++    pub sectors: u64,
++    pub target: ExtentTarget<'a>,
++}
++
++pub(super) struct Layout<'a> {
++    pub metadata_device: &'a str,
++    pub extents: Vec<Extent<'a>>,
++}
++
++impl<'a> Layout<'a> {
++    pub fn parse(dump: &'a str, name: &str) -> io::Result<Self> {
++        let (_, dump) = dump
++            .split_once("Partition table:\n")
++            .ok_or_else(invalid_layout)?;
++        let (partitions, tables) = dump
++            .split_once("Super partition layout:\n")
++            .ok_or_else(invalid_layout)?;
++        let partition = partitions
++            .split("------------------------")
++            .find(|entry| field(entry, "Name: ") == Some(name))
++            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{name} is absent")))?;
++        let attributes = field(partition, "Attributes: ").ok_or_else(invalid_layout)?;
++        if attributes
++            .split(|c: char| c == ',' || c.is_ascii_whitespace())
++            .any(|value| matches!(value, "updated" | "disabled"))
++        {
++            return Err(io::Error::new(
++                io::ErrorKind::Unsupported,
++                format!("{name} is disabled or needs a snapshot mapping"),
++            ));
++        }
++        let (_, extent_rows) = partition
++            .split_once("Extents:")
++            .ok_or_else(invalid_layout)?;
++        let extents = parse_extents(extent_rows)?;
++        let (_, devices) = tables
++            .split_once("Block device table:\n")
++            .ok_or_else(invalid_layout)?;
++        let (devices, _) = devices
++            .split_once("Group table:\n")
++            .ok_or_else(invalid_layout)?;
++        let metadata_device = field(devices, "Partition name: ").ok_or_else(invalid_layout)?;
++        Ok(Self {
++            metadata_device,
++            extents,
++        })
++    }
++}
++
++fn field<'a>(section: &'a str, prefix: &str) -> Option<&'a str> {
++    section
++        .lines()
++        .find_map(|line| line.trim().strip_prefix(prefix))
++}
++
++fn parse_extents(rows: &str) -> io::Result<Vec<Extent<'_>>> {
++    let mut next_sector = 0;
++    let mut extents = Vec::new();
++    for row in rows.lines().filter(|line| !line.trim().is_empty()) {
++        let fields: Vec<_> = row.split_ascii_whitespace().collect();
++        let (start, last, target) = match fields.as_slice() {
++            [start, "..", last, "linear", device, offset] => (
++                *start,
++                *last,
++                ExtentTarget::Linear {
++                    device,
++                    offset: sector(offset)?,
++                },
++            ),
++            [start, "..", last, "zero"] => (*start, *last, ExtentTarget::Zero),
++            _ => return Err(invalid_layout()),
++        };
++        let start = sector(start)?;
++        let end = sector(last)?.checked_add(1).ok_or_else(invalid_layout)?;
++        if start != next_sector || end <= start {
++            return Err(invalid_layout());
++        }
++        extents.push(Extent {
++            start,
++            sectors: end - start,
++            target,
++        });
++        next_sector = end;
++    }
++    if extents.is_empty() {
++        return Err(io::Error::new(
++            io::ErrorKind::NotFound,
++            "logical partition is empty",
++        ));
++    }
++    Ok(extents)
++}
++
++fn sector(value: &str) -> io::Result<u64> {
++    value.parse().map_err(|_| invalid_layout())
++}
++
++fn invalid_layout() -> io::Error {
++    io::Error::new(
++        io::ErrorKind::InvalidData,
++        "invalid lpdump partition layout",
++    )
++}
++
++#[cfg(test)]
++#[path = "lp_layout.tests.rs"]
++mod tests;
+diff --git a/crates/hharvester-mount/src/lp_layout.tests.rs b/crates/hharvester-mount/src/lp_layout.tests.rs
+new file mode 100644
+index 0000000..fa870c8
+--- /dev/null
++++ b/crates/hharvester-mount/src/lp_layout.tests.rs
+@@ -0,0 +1,60 @@
++use super::*;
++
++fn dump(attributes: &str, extents: &str) -> String {
++    format!(
++        "Slot 1:\nPartition table:\n------------------------\n\
++         Name: vendor_a\nAttributes: {attributes}\nExtents:\n{extents}\n\
++         ------------------------\nSuper partition layout:\n\
++         Block device table:\nPartition name: super\nGroup table:\n"
++    )
++}
++
++#[test]
++fn reads_linear_and_zero_extents_in_logical_order() -> io::Result<()> {
++    let dump = dump(
++        "readonly",
++        "0 .. 7 linear super 2048\n8 .. 9 zero\n10 .. 17 linear vendor 32",
++    );
++    let layout = Layout::parse(&dump, "vendor_a")?;
++    assert_eq!(layout.metadata_device, "super");
++    assert_eq!(layout.extents.len(), 3);
++    assert_eq!(layout.extents[0].sectors, 8);
++    assert!(matches!(
++        layout.extents[0].target,
++        ExtentTarget::Linear {
++            device: "super",
++            offset: 2048
++        }
++    ));
++    assert!(matches!(layout.extents[1].target, ExtentTarget::Zero));
++    assert_eq!(layout.extents[2].start, 10);
++    Ok(())
++}
++
++#[test]
++fn rejects_empty_broken_or_snapshot_partitions() {
++    for (attributes, extents, expected) in [
++        ("none", "", io::ErrorKind::NotFound),
++        (
++            "none",
++            "0 .. 7 zero\n9 .. 15 zero",
++            io::ErrorKind::InvalidData,
++        ),
++        (
++            "none",
++            "0 .. 18446744073709551615 zero",
++            io::ErrorKind::InvalidData,
++        ),
++        (
++            "readonly,updated",
++            "0 .. 7 zero",
++            io::ErrorKind::Unsupported,
++        ),
++        ("disabled", "0 .. 7 zero", io::ErrorKind::Unsupported),
++    ] {
++        let input = dump(attributes, extents);
++        assert!(
++            matches!(Layout::parse(&input, "vendor_a"), Err(error) if error.kind() == expected)
++        );
++    }
++}
+diff --git a/crates/hharvester-mount/src/mounted_disk.rs b/crates/hharvester-mount/src/mounted_disk.rs
+index 4c6a78d..8055918 100644
+--- a/crates/hharvester-mount/src/mounted_disk.rs
++++ b/crates/hharvester-mount/src/mounted_disk.rs
+@@ -12,6 +12,8 @@ use nix::{
+     fcntl::{OFlag, OpenHow, ResolveFlag, openat2},
+ };
+ 
++use super::command::run;
++
+ static NEXT_MOUNT: AtomicU64 = AtomicU64::new(0);
+ 
+ pub struct MountedDisk {
+@@ -163,20 +165,6 @@ pub fn open_file_beneath(root: &Path, relative_path: &Path) -> io::Result<File>
+     Ok(file)
+ }
+ 
+-fn run(command: &mut Command) -> io::Result<()> {
+-    let output = command.output()?;
+-    if output.status.success() {
+-        return Ok(());
+-    }
+-
+-    Err(io::Error::other(format!(
+-        "{} failed ({}): {}",
+-        command.get_program().to_string_lossy(),
+-        output.status,
+-        String::from_utf8_lossy(&output.stderr).trim(),
+-    )))
+-}
+-
+ #[cfg(test)]
+ #[path = "mounted_disk.tests.rs"]
+ mod tests;
+diff --git a/crates/hharvester-profile/src/lib.rs b/crates/hharvester-profile/src/lib.rs
+index 7adcb53..e3b8536 100644
+--- a/crates/hharvester-profile/src/lib.rs
++++ b/crates/hharvester-profile/src/lib.rs
+@@ -1,7 +1,9 @@
+ mod entry;
++mod logical_partition;
+ mod profile;
+ mod source;
+ 
+ pub use entry::Entry;
++pub use logical_partition::LogicalPartition;
+ pub use profile::Profile;
+ pub use source::Source;
+diff --git a/crates/hharvester-profile/src/logical_partition.rs b/crates/hharvester-profile/src/logical_partition.rs
+new file mode 100644
+index 0000000..a01ada7
+--- /dev/null
++++ b/crates/hharvester-profile/src/logical_partition.rs
+@@ -0,0 +1,8 @@
++use serde::Deserialize;
++
++#[derive(Debug, Deserialize)]
++#[serde(deny_unknown_fields)]
++pub struct LogicalPartition {
++    pub name: String,
++    pub slot: u32,
++}
+diff --git a/crates/hharvester-profile/src/profile.rs b/crates/hharvester-profile/src/profile.rs
+index e11d191..7fbd695 100644
+--- a/crates/hharvester-profile/src/profile.rs
++++ b/crates/hharvester-profile/src/profile.rs
+@@ -31,6 +31,23 @@ impl Profile {
+                     "each source needs an absolute path and at least one entry",
+                 ));
+             }
++            if let Some(logical) = &source.logical_partition {
++                if source.filesystem.as_deref().is_none_or(str::is_empty) {
++                    return Err(invalid("logical partition requires a filesystem"));
++                }
++                if !logical
++                    .name
++                    .as_bytes()
++                    .first()
++                    .is_some_and(u8::is_ascii_alphanumeric)
++                    || !logical
++                        .name
++                        .bytes()
++                        .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
++                {
++                    return Err(invalid("invalid logical partition name"));
++                }
++            }
+             for entry in &source.entries {
+                 validate_key(&entry.key)?;
+                 if !keys.insert(&entry.key) {
+diff --git a/crates/hharvester-profile/src/source.rs b/crates/hharvester-profile/src/source.rs
+index 48def5b..f03e0bb 100644
+--- a/crates/hharvester-profile/src/source.rs
++++ b/crates/hharvester-profile/src/source.rs
+@@ -2,12 +2,13 @@ use std::path::PathBuf;
+ 
+ use serde::Deserialize;
+ 
+-use crate::Entry;
++use crate::{Entry, LogicalPartition};
+ 
+ #[derive(Debug, Deserialize)]
+ #[serde(deny_unknown_fields)]
+ pub struct Source {
+     pub path: PathBuf,
+     pub filesystem: Option<String>,
++    pub logical_partition: Option<LogicalPartition>,
+     pub entries: Vec<Entry>,
+ }
+diff --git a/crates/host-harvester/src/collect.rs b/crates/host-harvester/src/collect.rs
+index 9717205..ede515f 100644
+--- a/crates/host-harvester/src/collect.rs
++++ b/crates/host-harvester/src/collect.rs
+@@ -1,7 +1,7 @@
+ use std::{io, path::Path};
+ 
+-use hharvester_mount::{MountedDisk, open_file_beneath};
+-use hharvester_profile::Profile;
++use hharvester_mount::{LogicalDisk, MountedDisk, open_file_beneath};
++use hharvester_profile::{Profile, Source};
+ use hharvester_storage_files::{FileStore, Import};
+ 
+ pub fn collect(profile_path: &Path, store: &FileStore, work_dir: &Path) -> io::Result<bool> {
+@@ -11,22 +11,39 @@ pub fn collect(profile_path: &Path, store: &FileStore, work_dir: &Path) -> io::R
+ 
+     let profile = Profile::load(profile_path)?;
+     for source in profile.sources {
+-        if let Some(filesystem) = &source.filesystem {
+-            let mut disk = MountedDisk::mount_with_filesystem(work_dir, &source.path, filesystem)
+-                .map_err(|error| at(&source.path, error))?;
+-            let collected = collect_entries(&mut import, disk.mount_point(), &source.entries);
+-            let unmounted = disk.unmount();
+-            collected?;
+-            unmounted.map_err(|error| at(&source.path, error))?;
+-        } else {
+-            collect_entries(&mut import, &source.path, &source.entries)?;
+-        }
++        collect_source(&mut import, &source, work_dir).map_err(|error| at(&source.path, error))?;
+     }
+ 
+     import.commit()?;
+     Ok(true)
+ }
+ 
++fn collect_source(import: &mut Import, source: &Source, work_dir: &Path) -> io::Result<()> {
++    let Some(filesystem) = &source.filesystem else {
++        return collect_entries(import, &source.path, &source.entries);
++    };
++    if let Some(partition) = &source.logical_partition {
++        let mut logical = LogicalDisk::open(&source.path, &partition.name, partition.slot)?;
++        let collected = collect_disk(import, source, work_dir, logical.path(), filesystem);
++        let closed = logical.close();
++        return collected.and(closed);
++    }
++    collect_disk(import, source, work_dir, &source.path, filesystem)
++}
++
++fn collect_disk(
++    import: &mut Import,
++    source: &Source,
++    work_dir: &Path,
++    device: &Path,
++    filesystem: &str,
++) -> io::Result<()> {
++    let mut disk = MountedDisk::mount_with_filesystem(work_dir, device, filesystem)?;
++    let collected = collect_entries(import, disk.mount_point(), &source.entries);
++    let unmounted = disk.unmount();
++    collected.and(unmounted)
++}
++
+ fn collect_entries(
+     import: &mut Import,
+     root: &Path,

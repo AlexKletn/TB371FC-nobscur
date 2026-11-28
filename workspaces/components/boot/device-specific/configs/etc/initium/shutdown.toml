@@ -1,0 +1,12 @@
+[shutdown]
+drm_device = "/dev/dri/card0"
+connector_id_file = "/sys/class/drm/card0-DSI-1/connector_id"
+fallback_size = [2944, 1840]
+fallback_refresh_hz = 60
+console_framebuffer = "/dev/fb0"
+console_blank = "/sys/class/graphics/fb0/blank"
+backlight_brightness = "/sys/class/backlight/ktz8866-backlight/brightness"
+seat = "seat0"
+caption_size = [640, 54]
+poweroff_caption = "/usr/share/initium/shutdown/poweroff.bgra"
+reboot_caption = "/usr/share/initium/shutdown/reboot.bgra"

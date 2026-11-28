@@ -1,0 +1,7 @@
+# Minimum installed Arch Linux ARM system
+archlinuxarm-keyring
+base
+f2fs-tools
+android-tools
+device-mapper
+python

@@ -1,0 +1,16 @@
+card = "X127"
+verb = "HiFi"
+
+[playback]
+device = "Speaker"
+pcm = 0
+channels = 4
+
+[capture]
+device = "Mic"
+pcm = 1
+channels = 1
+
+[playback_controls]
+volume = "Built-in Speaker Playback Volume"
+switch = "Built-in Speaker Playback Switch"

@@ -1,0 +1,111 @@
+[ui]
+touch_path = "/dev/input/event1"
+boot_state_dir = "/run/nobscur-boot"
+
+[ui.splash]
+intro_frames = "/nobscur-satellite-60.frames"
+loop_frames = "/nobscur-satellite-60.loop.frames"
+
+[ui.splash.animation]
+width = 768
+height = 904
+intro_fps = 60
+loop_fps = 60
+[ui.splash.animation.outro]
+merge_ms = 420
+collapse_ms = 300
+core_radius_px = 128
+region_radius_px = 220
+satellite_rgb_weights = [1, 0, 0]
+
+[ui.display]
+backend = "drm-kms"
+path = "/dev/dri/card0"
+connector_id = 36
+
+[ui.splash.bootloader_frame]
+capture_device = "/dev/fb0"
+
+[ui.splash.bootloader_frame.reserved_memory]
+node = "memory@9c000000"
+width = 2944
+height = 1840
+
+[ui.splash.bootloader_frame.cover]
+reference_width = 2944
+reference_height = 1840
+x = 1243
+y = 1560
+width = 458
+height = 126
+rgb = [0, 0, 0]
+
+[[ui.hardware]]
+name = "Display"
+detected = { path = "/sys/class/drm/card0-DSI-1" }
+ready = { path = "/sys/class/drm/card0-DSI-1/enabled", equals = "enabled" }
+
+[[ui.hardware]]
+name = "Touchscreen"
+detected = { path = "/sys/bus/spi/devices/spi14.0" }
+ready = { path = "/sys/bus/spi/devices/spi14.0/touch_state", equals = "running" }
+
+[[ui.hardware]]
+name = "Real-time clock"
+ready = { path = "/sys/class/rtc/rtc0" }
+
+[[ui.hardware]]
+name = "UFS storage"
+detected = { path = "/sys/bus/platform/devices/1d84000.ufshc" }
+ready = { glob = "/sys/bus/platform/devices/1d84000.ufshc/host*/target*/*/block/*" }
+
+[[ui.hardware]]
+name = "microSD"
+detected = { path = "/sys/bus/platform/devices/8804000.mmc" }
+ready = { glob = "/sys/class/mmc_host/mmc*" }
+
+[[ui.hardware]]
+name = "USB-C"
+ready = { path = "/sys/class/typec/port0" }
+
+[[ui.hardware]]
+name = "Battery"
+ready = { path = "/sys/class/power_supply/mm8013/present", equals = "1" }
+
+[[ui.hardware]]
+name = "Graphics"
+detected = { glob = "/sys/class/drm/renderD*" }
+
+[[ui.hardware]]
+name = "Wi-Fi"
+ready = { glob = "/sys/class/net/*/phy80211" }
+
+[[ui.hardware]]
+name = "Bluetooth"
+ready = { glob = "/sys/class/bluetooth/hci*" }
+
+[[ui.hardware]]
+name = "Audio"
+ready = { glob = "/sys/class/sound/card*" }
+
+[[ui.hardware]]
+name = "Camera"
+detected = { glob = "/sys/class/video4linux/video*" }
+
+[[ui.userspace]]
+name = "Linux"
+icon = "/etc/initium-icons/tux.png"
+
+[[ui.userspace]]
+name = "Android"
+icon = "/etc/initium-icons/android.png"
+
+[[ui.power_menu]]
+name = "Power off"
+icon = "/etc/initium-icons/poweroff.png"
+command = { program = "/bin/busybox", args = ["poweroff", "-f"] }
+
+[[ui.power_menu]]
+name = "Restart"
+icon = "/etc/initium-icons/reboot.png"
+command = { program = "/bin/busybox", args = ["reboot", "-f"] }

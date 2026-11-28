@@ -1,0 +1,14 @@
+[[physical_button]]
+device_name = "pm8941_pwrkey"
+key = "KEY_POWER"
+button = "power"
+
+[[physical_button]]
+device_name = "gpio-keys"
+key = "KEY_VOLUMEUP"
+button = "volume-up"
+
+[[physical_button]]
+device_name = "pm8941_resin"
+key = "KEY_VOLUMEDOWN"
+button = "volume-down"

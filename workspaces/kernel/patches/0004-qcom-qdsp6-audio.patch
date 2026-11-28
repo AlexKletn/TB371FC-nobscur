@@ -1,0 +1,586 @@
+diff --git a/sound/soc/qcom/qdsp6/q6afe-dai.c b/sound/soc/qcom/qdsp6/q6afe-dai.c
+index a0d21034a6264d72ad65a25fc0195dd7f46a31aa..bb664dc2c99634ceb781648b6a4ac294f2b04475 100644
+--- a/sound/soc/qcom/qdsp6/q6afe-dai.c
++++ b/sound/soc/qcom/qdsp6/q6afe-dai.c
+@@ -278,6 +278,9 @@ static int q6tdm_hw_params(struct snd_pcm_substream *substream,
+ 	tdm->data_align_type = dai_data->priv[dai->id].data_align;
+ 	tdm->sync_src = dai_data->priv[dai->id].sync_src;
+ 	tdm->sync_mode = dai_data->priv[dai->id].sync_mode;
++	tdm->ctrl_data_out_enable = dai_data->priv[dai->id].data_out_enable;
++	tdm->ctrl_invert_sync_pulse = dai_data->priv[dai->id].invert_sync;
++	tdm->ctrl_sync_data_delay = dai_data->priv[dai->id].data_delay;
+ 
+ 	return 0;
+ }
+@@ -376,6 +379,18 @@ static void q6afe_dai_shutdown(struct snd_pcm_substream *substream,
+ 	if (!dai_data->is_port_started[dai->id])
+ 		return;
+ 
++	/*
++	 * ⚠️ При остановке шлём только выключение группы - настройку повторять
++	 * не нужно, так же поступает вендорный драйвер.
++	 */
++	switch (dai->id) {
++	case PRIMARY_TDM_RX_0 ... QUINARY_TDM_TX_7:
++		q6afe_tdm_group_enable(dai_data->port[dai->id], false);
++		break;
++	default:
++		break;
++	}
++
+ 	rc = q6afe_port_stop(dai_data->port[dai->id]);
+ 	if (rc < 0)
+ 		dev_err(dai->dev, "fail to close AFE port (%d)\n", rc);
+@@ -437,6 +452,37 @@ static int q6afe_dai_prepare(struct snd_pcm_substream *substream,
+ 	}
+ 
+ 	rc = q6afe_port_start(dai_data->port[dai->id]);
++	if (rc == 0) {
++		/*
++		 * ⚠️ ГРУППА TDM НЕ НАСТРАИВАЕТСЯ И НЕ ВКЛЮЧАЕТСЯ - осознанно.
++		 *
++		 * Вендор её настраивает и включает: в msm_dai_q6_tdm_prepare
++		 * порядок такой - тактовая, запуск порта со всеми настройками, и
++		 * только затем группа (при обратном порядке процессор отвергает
++		 * сам запуск порта).
++		 *
++		 * У нас же данные пошли на выводы ТОЛЬКО когда работа с группой
++		 * убрана целиком. С включением группы порт запускается без
++		 * ошибок, усилители видят такт и кадр, но линия данных молчит -
++		 * то есть включение группы глушит порт.
++		 *
++		 * Почему так - не выяснено. Возможные причины, ни одна не
++		 * проверена: в mainline настройка группы неполна (нет раскладки
++		 * линий с действительной маской, см. AFE_PARAM_ID_TDM_LANE_CONFIG
++		 * в q6afe.c); или порт нельзя держать и в группе, и запущенным
++		 * отдельно; или в группе должен быть перечислен не один порт.
++		 *
++		 * ⚠️ Это НЕ временная заплатка: без неё звука нет вовсе. Убирать
++		 * только вместе с выясненной причиной и с прослушиванием.
++		 */
++		switch (dai->id) {
++		case PRIMARY_TDM_RX_0 ... QUINARY_TDM_TX_7:
++			dev_dbg(dai->dev, "TDM: группа намеренно не включается\n");
++			break;
++		default:
++			break;
++		}
++	}
+ 	if (rc < 0) {
+ 		dev_err(dai->dev, "fail to start AFE port %x\n", dai->id);
+ 		return rc;
+diff --git a/sound/soc/qcom/qdsp6/q6afe.c b/sound/soc/qcom/qdsp6/q6afe.c
+index 40237267fda051b07043ff2a9437ab33aba18361..8a0fa0173450c259e5f131126167f939a3e637de 100644
+--- a/sound/soc/qcom/qdsp6/q6afe.c
++++ b/sound/soc/qcom/qdsp6/q6afe.c
+@@ -372,6 +372,69 @@
+ #define AFE_CMD_RESP_AVAIL	0
+ #define AFE_CMD_RESP_NONE	1
+ #define AFE_CLK_TOKEN		1024
++/*
++ * ГРУППА ПОРТОВ TDM
++ *
++ * ⚠️ Без неё сигнальный процессор отказывается запускать порт TDM вовсе:
++ * AFE_PORT_CMD_DEVICE_START возвращает ошибку 2. Настройка самого порта, которую
++ * mainline умеет давно, к этому ничего не добавляет - группа нужна отдельно.
++ *
++ * Номера и раскладка восстановлены разбором вендорных модулей audio_q6.ko и
++ * audio_platform.ko; раскладка структуры взята из заводской заготовки
++ * tdm_group_cfg в разделе данных, а не из кода. Подробности - в AUDIO.md.
++ */
++#define AFE_MODULE_GROUP_DEVICE			0x00010254
++#define AFE_PARAM_ID_GROUP_DEVICE_ENABLE	0x00010256
++#define AFE_PARAM_ID_GROUP_DEVICE_TDM_CONFIG	0x0001029e
++#define AFE_GROUP_DEVICE_NUM_PORTS		8
++#define AFE_GROUP_TOKEN				1025
++
++struct afe_param_id_group_device_tdm_cfg {
++	u32 group_device_cfg_minor_version;
++	u16 group_id;
++	u16 reserved;
++	u16 port_id[AFE_GROUP_DEVICE_NUM_PORTS];
++	u32 num_channels;
++	u32 sample_rate;
++	u32 bit_width;
++	u16 nslots_per_frame;
++	u16 slot_width;
++	u32 slot_mask;
++} __packed;
++
++struct afe_param_id_group_device_enable {
++	u16 group_id;
++	u16 enable;
++} __packed;
++
++/*
++ * Раскладка активных линий данных в группе TDM.
++ *
++ * ⚠️ Я ДОЛГО СЧИТАЛ ЭТО «аппаратной задержкой группы» - это неверно. Название и
++ * раскладка сверены со стоковым заголовком (apr_audio-v2.h): параметр называется
++ * AFE_PARAM_ID_TDM_LANE_CONFIG, и второе поле - не время, а МАСКА ЛИНИЙ, по
++ * разряду на линию.
++ *
++ * ⚠️ Ноль в маске означает «недействительна» (AFE_LANE_MASK_INVALID = 0), и
++ * вендор при нуле параметр НЕ ОТПРАВЛЯЕТ ВОВСЕ:
++ *
++ *     if (lane_cfg == NULL || lane_cfg->lane_mask == AFE_LANE_MASK_INVALID)
++ *             return ret;              // afe_port_tdm_lane_config
++ *
++ * Маска берётся из свойства qcom,msm-cpudai-tdm-lane-mask, которого в стоковом
++ * дереве нашей платы нет, - значит сток этот параметр для нашей группы не
++ * посылает. Мы посылаем, с нулём, то есть с заведомо недействительной маской.
++ * Вреда пока не замечено, но и пользы не доказано: убрать отправку - отдельный
++ * опыт, который надо проводить с прослушиванием.
++ */
++#define AFE_PARAM_ID_TDM_LANE_CONFIG	0x000102c1
++
++#define AFE_LANE_MASK_INVALID		0
++
++struct afe_param_id_tdm_lane_cfg {
++	u16 group_id;
++	u16 lane_mask;
++} __packed;
+ 
+ struct q6afe {
+ 	struct apr_device *apr;
+@@ -624,6 +687,19 @@ struct afe_clk_set {
+ 	uint32_t enable;
+ };
+ 
++/*
++ * ⚠️ Сопоставление каналов позициям кадра. Существует В ДВУХ РАЗМЕРАХ, и это
++ * главная тонкость: номер параметра у них ОДИН И ТОТ ЖЕ (0x00010297), а длина
++ * разная - 28 байт со списком на 8 каналов и 76 байт со списком на 32.
++ *
++ * Вендорный драйвер выбирает по версии интерфейса процессора
++ * (q6core_get_avcs_api_version_per_service).
++ *
++ * ⚠️ ПРОВЕРЕНО: наш процессор длинный вариант ОТВЕРГАЕТ. Подходит короткий, тот
++ * что здесь. Длинный разобран в audio_q6.ko (afe_send_slot_mapping_cfg_v2,
++ * модуль 0x0001028a, параметр +0xd, размер 0x4c) - если понадобится, брать
++ * оттуда.
++ */
+ struct afe_param_id_slot_mapping_cfg {
+ 	u32	minor_version;
+ 	u16	num_channels;
+@@ -631,11 +707,50 @@ struct afe_param_id_slot_mapping_cfg {
+ 	u32	data_align_type;
+ 	u16	ch_mapping[AFE_PORT_MAX_AUDIO_CHAN_CNT];
+ } __packed;
++static_assert(sizeof(struct afe_param_id_slot_mapping_cfg) == 28,
++	      "короткий вариант сопоставления - ровно 28 байт");
++
++/*
++ * ⚠️ Длинный вариант описания позиций кадра, вторая редакция.
++ *
++ * Разобран в вендорном audio_q6.ko: afe_send_slot_mapping_cfg_v2 шлёт модуль
++ * 0x0001028a, параметр 0x00010297 - те же, что и у короткого, - но размером
++ * 0x4c, то есть 76 байт. Отличие только в раскладке: 32 записи вместо 8.
++ *
++ * Какую редакцию слать, вендор решает НА ХОДУ: спрашивает у процессора версию
++ * протокола (q6core_get_avcs_api_version_per_service) и берёт длинную, если
++ * она больше двух. Мы вместо запроса пробуем длинную, а при отказе - короткую.
++ *
++ * ⚠️ Номер младшей версии внутри у длинной свой - двойка, а не единица. На этом
++ * я уже обжигался: 76 байт с единицей процессор отвергает.
++ */
++#define AFE_PORT_MAX_AUDIO_CHAN_CNT_V2		32
++#define AFE_API_VERSION_SLOT_MAPPING_CONFIG_V2	2
++
++struct afe_param_id_slot_mapping_cfg_v2 {
++	u32	minor_version;
++	u16	num_channels;
++	u16	bitwidth;
++	u32	data_align_type;
++	u16	ch_mapping[AFE_PORT_MAX_AUDIO_CHAN_CNT_V2];
++} __packed;
++static_assert(sizeof(struct afe_param_id_slot_mapping_cfg_v2) == 76,
++	      "длинный вариант сопоставления - ровно 76 байт");
+ 
+ struct q6afe_port {
+ 	wait_queue_head_t wait;
+ 	union afe_port_config port_cfg;
+ 	struct afe_param_id_slot_mapping_cfg *scfg;
++	struct afe_param_id_slot_mapping_cfg_v2 *scfg_v2;
++	/*
++	 * ⚠️ Точный размер настройки этого порта. Ноль означает "слать всё
++	 * объединение", как делалось всегда.
++	 *
++	 * Объединение вмещает настройки HDMI, SLIMBus, USB и прочих, и оно
++	 * заметно больше 34 байт настройки TDM. Процессор получал лишние байты
++	 * и отвергал посылку целиком.
++	 */
++	u32	cfg_size;
+ 	struct aprv2_ibasic_rsp_result_t result;
+ 	int token;
+ 	int id;
+@@ -942,6 +1057,8 @@ static void q6afe_port_free(struct kref *ref)
+ 	afe = port->afe;
+ 	scoped_guard(spinlock_irqsave, &afe->port_list_lock)
+ 		list_del(&port->node);
++	kfree(port->scfg_v2);
++	port->scfg_v2 = NULL;
+ 	kfree(port->scfg);
+ 	kfree(port);
+ }
+@@ -989,7 +1106,8 @@ static int q6afe_callback(struct apr_device *adev, const struct apr_resp_pkt *da
+ 				port->result = *res;
+ 				wake_up(&port->wait);
+ 				kref_put(&port->refcount, q6afe_port_free);
+-			} else if (hdr->token == AFE_CLK_TOKEN) {
++			} else if (hdr->token == AFE_CLK_TOKEN ||
++				   hdr->token == AFE_GROUP_TOKEN) {
+ 				afe->result = *res;
+ 				wake_up(&afe->wait);
+ 			}
+@@ -1200,6 +1318,7 @@ int q6afe_set_lpass_clock(struct device *dev, int clk_id, int attri,
+ {
+ 	struct q6afe *afe = dev_get_drvdata(dev->parent);
+ 	struct afe_clk_set cset = {0,};
++	int ret;
+ 
+ 	cset.clk_set_minor_version = AFE_API_VERSION_CLOCK_SET;
+ 	cset.clk_id = clk_id;
+@@ -1208,12 +1327,130 @@ int q6afe_set_lpass_clock(struct device *dev, int clk_id, int attri,
+ 	cset.clk_root = clk_root;
+ 	cset.enable = !!freq;
+ 
+-	return q6afe_set_param(afe, NULL, &cset, AFE_PARAM_ID_CLOCK_SET,
+-			       AFE_MODULE_CLOCK_SET, sizeof(cset),
+-			       AFE_CLK_TOKEN);
++	ret = q6afe_set_param(afe, NULL, &cset, AFE_PARAM_ID_CLOCK_SET,
++			      AFE_MODULE_CLOCK_SET, sizeof(cset),
++			      AFE_CLK_TOKEN);
++	dev_info(dev, "lpass clock: id 0x%x, freq %u, attr %d, root %d, on %d -> %d\n",
++		 clk_id, freq, attri, clk_root, cset.enable, ret);
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(q6afe_set_lpass_clock);
+ 
++/*
++ * Номер группы выводится из номера порта: у первичного TDM порты 0x9000...,
++ * группа 0x9100; у четвертичного порты 0x9030..., группа 0x9130.
++ *
++ * ⚠️ Правило подтверждено дважды: стоковым деревом нашего устройства
++ * (порт 0x9000 -> группа 0x9100) и заводской заготовкой вендорного драйвера
++ * (порты 0x9030 -> группа 0x9130).
++ */
++/*
++ * Номер группы, к которой принадлежит порт TDM.
++ *
++ * Правило сверено со стоковым заголовком (apr_audio-v2.h):
++ *
++ *     AFE_GROUP_DEVICE_ID_PRIMARY_TDM_RX = AFE_PORT_ID_PRIMARY_TDM_RX + 0x100
++ *
++ * то есть номер группы - это номер порта НУЛЕВОЙ позиции плюс 0x100.
++ *
++ * ⚠️ Разряд 0 - это НАПРАВЛЕНИЕ, а не часть номера позиции: приёмные порты
++ * первичного TDM это 0x9000, 0x9002, 0x9004 ... (шаг два), передающие -
++ * 0x9001, 0x9003 ... Позиция занимает разряды 1-3.
++ *
++ * ⚠️ Поэтому маска 0xfff1, а НЕ 0xfff0. С 0xfff0 передающий порт давал номер
++ * приёмной группы: 0x9011 (вторичный TDM на передачу) превращался в 0x9110
++ * вместо 0x9111. Для нашего 0x9000 обе маски дают одно и то же, и ошибка
++ * годами не проявлялась бы - но обратная связь от усилителей идёт как раз
++ * через передающий порт.
++ */
++static u16 q6afe_tdm_group_id(u16 port_id)
++{
++	return (port_id & 0xfff1) | 0x0100;
++}
++
++/**
++ * q6afe_tdm_group_config() - описать группу, к которой принадлежит порт TDM.
++ *
++ * @port: порт
++ * @cfg: настройка TDM, из неё берутся частота, разрядность и позиции
++ */
++int q6afe_tdm_group_config(struct q6afe_port *port, struct q6afe_tdm_cfg *cfg)
++{
++	struct afe_param_id_group_device_tdm_cfg gcfg = {0};
++
++	gcfg.group_device_cfg_minor_version = 1;
++	gcfg.group_id = q6afe_tdm_group_id(port->id);
++	/*
++	 * В группе один порт - наш. Вендорное дерево этого устройства объявляет
++	 * ровно столько (qcom,msm-cpudai-tdm-group-num-ports = <1>), а все
++	 * позиции кадра несёт один порт.
++	 *
++	 * ⚠️ Незанятые записи обязаны быть 0xffff, а НЕ нулями - ровно как в
++	 * описании позиций кадра. Ноль это годный номер порта, и процессор
++	 * принимает такой список за группу из восьми портов, семь из которых
++	 * нулевые. Он при этом ничего не отвергает: настройка, включение группы
++	 * и запуск порта возвращают ноль, маршрут открывается - а данных на
++	 * линии нет.
++	 *
++	 * Так делает вендорный драйвер: msm_dai_q6_tdm_dev_probe заполняет
++	 * заявленные порты, а хвост забивает AFE_PORT_ID_INVALID.
++	 */
++	memset(gcfg.port_id, 0xff, sizeof(gcfg.port_id));
++	gcfg.port_id[0] = port->id;
++	gcfg.num_channels = hweight32(cfg->slot_mask);
++	gcfg.sample_rate = cfg->sample_rate;
++	gcfg.bit_width = cfg->bit_width;
++	gcfg.nslots_per_frame = cfg->nslots_per_frame;
++	gcfg.slot_width = cfg->slot_width;
++	gcfg.slot_mask = cfg->slot_mask;
++
++	return q6afe_set_param(port->afe, NULL, &gcfg,
++			       AFE_PARAM_ID_GROUP_DEVICE_TDM_CONFIG,
++			       AFE_MODULE_GROUP_DEVICE, sizeof(gcfg),
++			       AFE_GROUP_TOKEN);
++}
++EXPORT_SYMBOL_GPL(q6afe_tdm_group_config);
++
++/**
++ * q6afe_tdm_group_enable() - включить или выключить группу порта TDM.
++ *
++ * @port: порт
++ * @enable: включить
++ *
++ * ⚠️ Порядок важен: настройка группы идёт ДО включения, а при остановке
++ * посылается только выключение. Так делает вендорный драйвер.
++ */
++int q6afe_tdm_group_enable(struct q6afe_port *port, bool enable)
++{
++	struct afe_param_id_tdm_lane_cfg lanes = {
++		.group_id = q6afe_tdm_group_id(port->id),
++		.lane_mask = AFE_LANE_MASK_INVALID,
++	};
++	struct afe_param_id_group_device_enable en = {
++		.group_id = q6afe_tdm_group_id(port->id),
++		.enable = enable,
++	};
++	int ret;
++
++	/*
++	 * ⚠️ Вендорный порядок: настройка группы, затем раскладка линий, затем
++	 * включение. Раскладку вендор при недействительной маске ПРОПУСКАЕТ - см.
++	 * пояснение у AFE_PARAM_ID_TDM_LANE_CONFIG. Мы её пока отправляем.
++	 */
++	ret = q6afe_set_param(port->afe, NULL, &lanes,
++			      AFE_PARAM_ID_TDM_LANE_CONFIG,
++			      AFE_MODULE_GROUP_DEVICE, sizeof(lanes),
++			      AFE_GROUP_TOKEN);
++	dev_info(port->afe->dev, "AFE group 0x%x: раскладка линий -> %d\n",
++		 lanes.group_id, ret);
++
++	return q6afe_set_param(port->afe, NULL, &en,
++			       AFE_PARAM_ID_GROUP_DEVICE_ENABLE,
++			       AFE_MODULE_GROUP_DEVICE, sizeof(en),
++			       AFE_GROUP_TOKEN);
++}
++EXPORT_SYMBOL_GPL(q6afe_tdm_group_enable);
++
+ int q6afe_port_set_sysclk(struct q6afe_port *port, int clk_id,
+ 			  int clk_src, int clk_root,
+ 			  unsigned int freq, int dir)
+@@ -1354,6 +1591,7 @@ void q6afe_tdm_port_prepare(struct q6afe_port *port,
+ {
+ 	union afe_port_config *pcfg = &port->port_cfg;
+ 
++	port->cfg_size = sizeof(pcfg->tdm_cfg);
+ 	pcfg->tdm_cfg.tdm_cfg_minor_version = AFE_API_VERSION_TDM_CONFIG;
+ 	pcfg->tdm_cfg.num_channels = cfg->num_channels;
+ 	pcfg->tdm_cfg.sample_rate = cfg->sample_rate;
+@@ -1362,19 +1600,46 @@ void q6afe_tdm_port_prepare(struct q6afe_port *port,
+ 	pcfg->tdm_cfg.sync_mode = cfg->sync_mode;
+ 	pcfg->tdm_cfg.sync_src = cfg->sync_src;
+ 	pcfg->tdm_cfg.nslots_per_frame = cfg->nslots_per_frame;
+-
++	pcfg->tdm_cfg.ctrl_data_out_enable = cfg->ctrl_data_out_enable;
++	pcfg->tdm_cfg.ctrl_invert_sync_pulse = cfg->ctrl_invert_sync_pulse;
++	pcfg->tdm_cfg.ctrl_sync_data_delay = cfg->ctrl_sync_data_delay;
+ 	pcfg->tdm_cfg.slot_width = cfg->slot_width;
+ 	pcfg->tdm_cfg.slot_mask = cfg->slot_mask;
+ 	port->scfg = kzalloc_obj(*port->scfg);
+ 	if (!port->scfg)
+ 		return;
+ 
++	port->scfg_v2 = kzalloc_obj(*port->scfg_v2);
++	if (port->scfg_v2) {
++		port->scfg_v2->minor_version =
++			AFE_API_VERSION_SLOT_MAPPING_CONFIG_V2;
++		port->scfg_v2->num_channels = cfg->num_channels;
++		port->scfg_v2->bitwidth = cfg->bit_width;
++		port->scfg_v2->data_align_type = cfg->data_align_type;
++		memset(port->scfg_v2->ch_mapping, 0xff,
++		       sizeof(port->scfg_v2->ch_mapping));
++		memcpy(port->scfg_v2->ch_mapping, cfg->ch_mapping,
++		       sizeof(u16) * min_t(u16, cfg->num_channels,
++					   AFE_PORT_MAX_AUDIO_CHAN_CNT));
++	}
++
+ 	port->scfg->minor_version = AFE_API_VERSION_SLOT_MAPPING_CONFIG;
+ 	port->scfg->num_channels = cfg->num_channels;
+ 	port->scfg->bitwidth = cfg->bit_width;
+ 	port->scfg->data_align_type = cfg->data_align_type;
++	/*
++	 * ⚠️ Незанятые записи обязаны быть 0xffff, а НЕ нулями. Ноль - это
++	 * годный номер позиции, и процессор принимает такую таблицу за описание
++	 * лишних каналов, после чего отвергает всю посылку.
++	 *
++	 * Так делает вендорный драйвер: заполняет заданные позиции, а хвост
++	 * забивает 0xff (msm_dai_q6_tdm_set_channel_map в audio_platform.ko,
++	 * одинаково в обоих вариантах - и на 8 записей, и на 32).
++	 */
++	memset(port->scfg->ch_mapping, 0xff, sizeof(port->scfg->ch_mapping));
+ 	memcpy(port->scfg->ch_mapping, cfg->ch_mapping,
+-			sizeof(u16) * AFE_PORT_MAX_AUDIO_CHAN_CNT);
++	       sizeof(u16) * min_t(u16, cfg->num_channels,
++				   AFE_PORT_MAX_AUDIO_CHAN_CNT));
+ }
+ EXPORT_SYMBOL_GPL(q6afe_tdm_port_prepare);
+ 
+@@ -1675,22 +1940,31 @@ int q6afe_port_start(struct q6afe_port *port)
+ 
+ 	ret  = q6afe_port_set_param_v2(port, &port->port_cfg, param_id,
+ 				       AFE_MODULE_AUDIO_DEV_INTERFACE,
+-				       sizeof(port->port_cfg));
++				       port->cfg_size ?: sizeof(port->port_cfg));
+ 	if (ret) {
+-		dev_err(afe->dev, "AFE enable for port 0x%x failed %d\n",
+-			port_id, ret);
++		dev_err(afe->dev, "AFE port 0x%x: настройка порта (парам 0x%x, %zu байт) отвергнута %d\n",
++			port_id, param_id, port->cfg_size ?: sizeof(port->port_cfg), ret);
+ 		return ret;
+ 	}
+ 
+-	if (port->scfg) {
++	if (port->scfg_v2) {
++		ret  = q6afe_port_set_param_v2(port, port->scfg_v2,
++					AFE_PARAM_ID_PORT_SLOT_MAPPING_CONFIG,
++					AFE_MODULE_TDM, sizeof(*port->scfg_v2));
++		dev_info(afe->dev, "AFE port 0x%x: сопоставление, длинный вариант (%zu байт) -> %d\n",
++			 port_id, sizeof(*port->scfg_v2), ret);
++	} else {
++		ret = -ENOMEM;
++	}
++
++	if (ret && port->scfg) {
+ 		ret  = q6afe_port_set_param_v2(port, port->scfg,
+ 					AFE_PARAM_ID_PORT_SLOT_MAPPING_CONFIG,
+ 					AFE_MODULE_TDM, sizeof(*port->scfg));
+-		if (ret) {
+-			dev_err(afe->dev, "AFE enable for port 0x%x failed %d\n",
+-			port_id, ret);
++		dev_info(afe->dev, "AFE port 0x%x: сопоставление, короткий вариант (%zu байт) -> %d\n",
++			 port_id, sizeof(*port->scfg), ret);
++		if (ret)
+ 			return ret;
+-		}
+ 	}
+ 
+ 	pkt_size = APR_HDR_SIZE + sizeof(*start);
+@@ -1714,7 +1988,7 @@ int q6afe_port_start(struct q6afe_port *port)
+ 
+ 	ret = afe_apr_send_pkt(afe, pkt, port, AFE_PORT_CMD_DEVICE_START);
+ 	if (ret)
+-		dev_err(afe->dev, "AFE enable for port 0x%x failed %d\n",
++		dev_err(afe->dev, "AFE port 0x%x: запуск отвергнут %d\n",
+ 			port_id, ret);
+ 
+ 	return ret;
+diff --git a/sound/soc/qcom/qdsp6/q6afe.h b/sound/soc/qcom/qdsp6/q6afe.h
+index 0b8c3ec1315caf23f31037011cb9bf34e5aadfd9..a006864b91741d2550ee099a9c3b3f972b60d595 100644
+--- a/sound/soc/qcom/qdsp6/q6afe.h
++++ b/sound/soc/qcom/qdsp6/q6afe.h
+@@ -190,6 +190,15 @@ struct q6afe_tdm_cfg {
+ 	u16	sync_mode;
+ 	u16	sync_src;
+ 	u16	nslots_per_frame;
++	/*
++	 * ⚠️ Эти три приходят из дерева (qcom,tdm-data-out, qcom,tdm-invert-sync,
++	 * qcom,tdm-data-delay), но до этой правки НИКУДА не попадали: разбор их
++	 * читал, а в настройку порта они не переносились. Процессор получал нули
++	 * и отвергал настройку.
++	 */
++	u16	ctrl_data_out_enable;
++	u16	ctrl_invert_sync_pulse;
++	u16	ctrl_sync_data_delay;
+ 	u16	slot_width;
+ 	u16	slot_mask;
+ 	u32	data_align_type;
+@@ -258,6 +267,8 @@ void q6afe_hdmi_port_prepare(struct q6afe_port *port,
+ void q6afe_slim_port_prepare(struct q6afe_port *port,
+ 			  struct q6afe_slim_cfg *cfg);
+ int q6afe_i2s_port_prepare(struct q6afe_port *port, struct q6afe_i2s_cfg *cfg);
++int q6afe_tdm_group_config(struct q6afe_port *port, struct q6afe_tdm_cfg *cfg);
++int q6afe_tdm_group_enable(struct q6afe_port *port, bool enable);
+ void q6afe_tdm_port_prepare(struct q6afe_port *port, struct q6afe_tdm_cfg *cfg);
+ void q6afe_cdc_dma_port_prepare(struct q6afe_port *port,
+ 				struct q6afe_cdc_dma_cfg *cfg);
+diff --git a/sound/soc/qcom/qdsp6/q6asm-dai.c b/sound/soc/qcom/qdsp6/q6asm-dai.c
+index 4f09fdd409058475589a0fa9a7629d3fef029e0b..4f8070fe0b4d3d50a385bdb864ab4fb5c344880d 100644
+--- a/sound/soc/qcom/qdsp6/q6asm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6asm-dai.c
+@@ -221,6 +221,10 @@ static int q6asm_dai_prepare(struct snd_soc_component *component,
+ 		return -EINVAL;
+ 	}
+ 
++	dev_info(dev, "asm prepare: link %d, ch %d, bits %d\n",
++		 soc_prtd->dai_link->id, runtime->channels,
++		 prtd->bits_per_sample);
++
+ 	prtd->pcm_count = snd_pcm_lib_period_bytes(substream);
+ 	/* rate and channels are sent to audio driver */
+ 	if (prtd->state == Q6ASM_STREAM_RUNNING) {
+diff --git a/sound/soc/qcom/qdsp6/q6routing.c b/sound/soc/qcom/qdsp6/q6routing.c
+index 7386226046fae193b2de41c2268ac796b39d7122..11f57b4a14d67885552d3314fa109b99f79116e7 100644
+--- a/sound/soc/qcom/qdsp6/q6routing.c
++++ b/sound/soc/qcom/qdsp6/q6routing.c
+@@ -396,6 +396,12 @@ int q6routing_stream_open(int fedai_id, int perf_mode,
+ 			      session->channels, topology, perf_mode,
+ 			      session->bits_per_sample, 0, 0);
+ 
++	dev_info(routing_data->dev,
++		 "adm open: port 0x%x, rate %d, ch %d, bits %d -> %s\n",
++		 session->port_id, session->sample_rate, session->channels,
++		 session->bits_per_sample,
++		 IS_ERR_OR_NULL(copp) ? "FAILED" : "ok");
++
+ 	if (IS_ERR_OR_NULL(copp)) {
+ 		mutex_unlock(&routing_data->lock);
+ 		return -EINVAL;
+@@ -412,10 +418,23 @@ int q6routing_stream_open(int fedai_id, int perf_mode,
+ 	}
+ 
+ 	if (num_copps) {
++		int mret;
++
+ 		payload.num_copps = num_copps;
+ 		payload.session_id = stream_id;
+-		q6adm_matrix_map(routing_data->dev, session->path_type,
+-				 payload, perf_mode);
++		mret = q6adm_matrix_map(routing_data->dev, session->path_type,
++					payload, perf_mode);
++		/*
++		 * ⚠️ Здесь итог связывания ОТБРАСЫВАЛСЯ. Если матрица не свяжет
++		 * поток с трактом, звука не будет, а жалобы не появится нигде.
++		 *
++		 * Сообщения в ядре пишем ЛАТИНИЦЕЙ: журнал экранирует не-ASCII
++		 * (кириллица выходит как \xd0\xbf...), и такие строки не
++		 * находятся поиском - на этом уже дважды потерялось время.
++		 */
++		dev_info(routing_data->dev,
++			 "matrix map: session %d, copps %d, path %d -> %d\n",
++			 stream_id, num_copps, session->path_type, mret);
+ 	}
+ 	mutex_unlock(&routing_data->lock);
+ 
+@@ -1083,6 +1102,15 @@ static int routing_hw_params(struct snd_soc_component *component,
+ 	case SNDRV_PCM_FORMAT_S24_LE:
+ 			session->bits_per_sample = 24;
+ 		break;
++	/*
++	 * ⚠️ Без этого случая разрядность остаётся нулевой, и тракт в
++	 * сигнальном процессоре открывается с нулём разрядов на отсчёт: порт
++	 * тактирует шину, но данных не выдаёт вовсе. Найдено измерением
++	 * состояния выводов - такт и кадровая шли, обе линии данных молчали.
++	 */
++	case SNDRV_PCM_FORMAT_S32_LE:
++			session->bits_per_sample = 32;
++		break;
+ 	default:
+ 		break;
+ 	}

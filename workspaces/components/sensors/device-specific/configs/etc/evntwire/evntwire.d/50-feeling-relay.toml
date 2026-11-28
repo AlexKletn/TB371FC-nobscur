@@ -1,0 +1,34 @@
+[[input.feeling-relay.switch]]
+device_name = "feeling-relay lid"
+switch = "SW_LID"
+state = "lid.closed"
+
+[[input.feeling-relay.gesture]]
+device_name = "feeling-relay gestures"
+source = "slpi"
+value = 1
+button = "wake-gesture"
+
+[[input.feeling-relay.gesture]]
+device_name = "feeling-relay gestures"
+source = "slpi"
+value = 2
+button = "tilt"
+
+[[input.feeling-relay.gesture]]
+device_name = "feeling-relay gestures"
+source = "slpi"
+value = 3
+button = "significant-motion"
+
+[[input.feeling-relay.gesture]]
+device_name = "feeling-relay gestures"
+source = "slpi"
+value = 4
+button = "moving"
+
+[[input.feeling-relay.gesture]]
+device_name = "feeling-relay gestures"
+source = "slpi"
+value = 5
+button = "stationary"

@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m := snd-soc-tfa9894-rust.o
+snd-soc-tfa9894-rust-y := amplifier_driver.o i2c_bridge.o asoc_bridge.o alsa_controls.o

@@ -1,0 +1,119 @@
+#!/bin/busybox sh
+
+busybox=/bin/busybox
+newroot=/newroot
+boot_state=/run/nobscur-boot
+
+fail() {
+    printf '<3>tb371fc-init: %s\n' "$*" > /dev/kmsg
+    exec "$busybox" sh -i </dev/console >/dev/console 2>&1
+}
+
+wait_for_splash_log() {
+    message=$1
+    remaining=$2
+    while [ "$remaining" -gt 0 ] && kill -0 "$splash_pid" 2>/dev/null; do
+        "$busybox" grep -q "$message" "$boot_state/splash.log" && return 0
+        remaining=$((remaining - 1))
+        "$busybox" sleep 0.1
+    done
+    return 1
+}
+
+start_splash() {
+    "$busybox" mkdir -p "$boot_state" || return
+    attempts=30
+    while [ "$attempts" -gt 0 ]; do
+        for connector in /sys/class/drm/card*-DSI-*; do
+            [ -r "$connector/connector_id" ] && [ -c /dev/fb0 ] || continue
+            connector_id=$("$busybox" cat "$connector/connector_id") || continue
+            card=${connector##*/}
+            card=${card%%-*}
+            [ -c "/dev/dri/$card" ] || continue
+            "$busybox" sed -e "s|^path = \"/dev/dri/card0\"$|path = \"/dev/dri/$card\"|" \
+                -e "s/^connector_id = .*/connector_id = $connector_id/" \
+                /etc/initium-preview.toml > "$boot_state/splash.toml" || return
+            printf 'root-ready\n' > "$boot_state/stage" || return
+            "$busybox" timeout 60 /lib/initium/ld-linux-aarch64.so.1 \
+                --library-path /lib/initium /bin/initium-gui-preview \
+                "$boot_state/splash.toml" --hold > "$boot_state/splash.log" 2>&1 &
+            splash_pid=$!
+            wait_for_splash_log 'first animation frame rendered' 30 || return
+            return 0
+        done
+        attempts=$((attempts - 1))
+        "$busybox" sleep 0.1
+    done
+}
+
+"$busybox" mkdir -p /dev /proc /sys /run "$newroot" || exit 1
+"$busybox" mount -t devtmpfs devtmpfs /dev || exit 1
+"$busybox" mount -t proc proc /proc || fail 'cannot mount /proc'
+"$busybox" mount -t sysfs sysfs /sys || fail 'cannot mount /sys'
+"$busybox" mount -t tmpfs tmpfs /run || fail 'cannot mount /run'
+
+/bin/initium /etc/initium/boot.toml >/dev/kmsg 2>&1 || fail 'Initium boot flow failed'
+
+root_label=
+root_filesystem=btrfs
+for argument in $("$busybox" cat /proc/cmdline); do
+    case "$argument" in
+        root=LABEL=*) root_label=${argument#root=LABEL=} ;;
+        rootfstype=*) root_filesystem=${argument#rootfstype=} ;;
+    esac
+done
+case "$root_filesystem" in
+    btrfs) root_label=${root_label:-spinel-root} ;;
+    f2fs) root_label=${root_label:-tb371fc-root} ;;
+    *) fail "unsupported root filesystem: $root_filesystem" ;;
+esac
+
+attempt=0
+while ! root_device=$("$busybox" findfs "LABEL=$root_label" 2>/dev/null); do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 30 ] || fail "root label $root_label did not appear"
+    "$busybox" sleep 1
+done
+[ -b "$root_device" ] || fail "root device is not a block device: $root_device"
+"$busybox" ln -s "$root_device" /dev/root || fail 'cannot create /dev/root'
+
+/bin/initium "/etc/initium/root-$root_filesystem.toml" >/dev/kmsg 2>&1 ||
+    fail "cannot mount $root_filesystem system root"
+[ -x "$newroot/usr/lib/systemd/systemd" ] || fail 'systemd is missing from the system root'
+
+for filesystem in proc sys run dev; do
+    [ -d "$newroot/$filesystem" ] || fail "system root is missing /$filesystem"
+done
+for filesystem in proc sys run dev; do
+    # The splash can still read the boot stage after systemd takes over.
+    "$busybox" mount -o bind "/$filesystem" "$newroot/$filesystem" ||
+        fail "cannot bind /$filesystem into the system root"
+done
+
+if [ -f "$newroot/etc/host-harvester.toml" ]; then
+    /bin/initium /etc/initium/harvest.toml >/dev/kmsg 2>&1 ||
+        fail 'host-harvester early flow failed'
+fi
+
+if [ -f /etc/initium/display.toml ]; then
+    /bin/initium /etc/initium/display.toml >/dev/kmsg 2>&1 ||
+        fail 'Initium display flow failed'
+fi
+
+if [ -x /bin/initium-gui-preview ]; then
+    start_splash
+fi
+
+if [ -n "${splash_pid:-}" ]; then
+    printf 'switching-root\n' > "$boot_state/stage"
+    if ! wait_for_splash_log 'DRM master released' 20; then
+        kill "$splash_pid" 2>/dev/null
+    fi
+fi
+
+if [ -f "$newroot/etc/host-harvester.toml" ]; then
+    "$busybox" sh /etc/initium/host-harvester-early stop ||
+        fail 'cannot stop early host-harvester'
+fi
+
+exec "$busybox" switch_root "$newroot" /usr/lib/systemd/systemd

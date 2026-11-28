@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+&spinel_npu {
+	qcom,validation-aco = "npu-validation/stock-smoke-star.bin";
+	qcom,validation-weights = "npu-validation/stock-smoke-ddr.bin";
+	qcom,validation-relocations = "npu-validation/stock-smoke-relocs.bin";
+	qcom,validation-input = "npu-validation/stock-smoke-input-1.bin";
+	qcom,validation-output = "npu-validation/stock-smoke-output-1.bin";
+
+	qcom,validation-aco-size = <0x31a24>;
+	qcom,validation-weights-size = <0x1703400>;
+	qcom,validation-workspace-size = <0x22e3700>;
+	qcom,validation-relocation-count = <418>;
+	qcom,validation-input-size = <0x46140>;
+	qcom,validation-output-size = <0x400>;
+
+	qcom,validation-network-id = <1>;
+	qcom,validation-first-block-size = <0x7d20>;
+	qcom,validation-layer-count = <109>;
+	qcom,validation-input-patch-id = <0>;
+	qcom,validation-output-patch-id = <0xd71000>;
+	qcom,validation-load-patches = <0 1 4 32 0 0x9b0>,
+				       <0xd71000 5 4 32 0 0x136c>;
+};

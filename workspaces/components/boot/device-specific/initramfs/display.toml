@@ -1,0 +1,5 @@
+[[steps]]
+id = "load-nt36532"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/nt36532.ko", "fw_name=novatek/novatek_ts_tm_fw_6.bin", "touch_strategy=auto"]

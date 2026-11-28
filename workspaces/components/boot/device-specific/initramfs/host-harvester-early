@@ -1,0 +1,92 @@
+#!/bin/busybox sh
+
+set -eu
+
+busybox=/bin/busybox
+newroot=/newroot
+runtime=/run/host-harvester
+store=/var/lib/host-harvester
+socket=$runtime/socket
+harvester=/usr/local/bin/host-harvester
+adapter=/usr/local/libexec/firmware-adapter
+
+create_partition_links() {
+    directory=/dev/disk/by-partlabel
+    "$busybox" mkdir -p "$directory"
+    for event in /sys/class/block/*/uevent; do
+        name=
+        device=
+        while IFS='=' read -r key value; do
+            case "$key" in
+                PARTNAME) name=$value ;;
+                DEVNAME) device=$value ;;
+            esac
+        done < "$event"
+        case "$name" in ''|.|..|*[!A-Za-z0-9._-]*) continue ;; esac
+        [ -b "/dev/$device" ] || continue
+        [ -e "$directory/$name" ] || "$busybox" ln -s "/dev/$device" "$directory/$name"
+    done
+}
+
+collect() {
+    "$busybox" mount -o remount,rw "$newroot"
+    result=0
+    "$busybox" chroot "$newroot" "$harvester" collect /etc/host-harvester.toml "$store" "$runtime/work" ||
+        result=$?
+    "$busybox" mount -o remount,ro "$newroot"
+    return "$result"
+}
+
+serve_touch() {
+    request='/sys/class/firmware/novatek!novatek_ts_tm_fw_6.bin'
+    while kill -0 "$server" 2>/dev/null; do
+        if [ -e "$request/loading" ]; then
+            "$newroot$adapter" "$socket" touch.firmware "$request" || true
+        fi
+        "$busybox" sleep 0.1
+    done
+}
+
+start() {
+    test -x "$newroot$harvester"
+    test -x "$newroot$adapter"
+    "$busybox" mkdir -m 0700 -p "$runtime"
+    create_partition_links
+    if [ ! -d /sys/module/dm_mod ]; then
+        "$busybox" insmod /modules/dm-mod.ko
+    fi
+    collect
+
+    "$busybox" chroot "$newroot" "$harvester" serve "$store" "$socket" >"$runtime/early.log" 2>&1 &
+    server=$!
+    printf '%s\n' "$server" > "$runtime/server.pid"
+    attempts=50
+    until "$busybox" grep -qx ready "$runtime/early.log"; do
+        if [ "$attempts" -le 0 ] || ! kill -0 "$server" 2>/dev/null; then
+            "$busybox" cat "$runtime/early.log" >&2
+            stop
+            return 1
+        fi
+        attempts=$((attempts - 1))
+        "$busybox" sleep 0.1
+    done
+    serve_touch </dev/null >>"$runtime/early.log" 2>&1 &
+    printf '%s\n' "$!" > "$runtime/touch.pid"
+}
+
+stop() {
+    for process in touch server; do
+        pidfile=$runtime/$process.pid
+        [ -f "$pidfile" ] || continue
+        read -r pid < "$pidfile"
+        kill "$pid" 2>/dev/null || true
+        "$busybox" rm -f "$pidfile"
+    done
+    "$busybox" rm -f "$socket"
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop) stop ;;
+    *) exit 2 ;;
+esac

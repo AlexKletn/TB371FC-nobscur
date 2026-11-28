@@ -1,0 +1,13 @@
+[Unit]
+Description=Configure the TB371FC Wi-Fi address in NetworkManager
+Requires=host-harvester.service
+After=host-harvester.service
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/tb371fc-network/apply-address wifi
+RemainAfterExit=yes
+
+[Install]
+WantedBy=NetworkManager.service

@@ -1,0 +1,27 @@
+[submodule "mainline"]
+	path = workspaces/kernel/mainline
+	url = https://github.com/gregkh/linux.git
+[submodule "evntwire"]
+	path = workspaces/components/buttons/evntwire
+	url = https://github.com/AlexKletn/evntwire.git
+[submodule "NT36532-driver"]
+	path = workspaces/components/display/drivers/NT36532-driver
+	url = https://github.com/AlexKletn/NT36532-driver.git
+[submodule "PM8150B-SMB5-driver"]
+	path = workspaces/components/power-manager/drivers/PM8150B-SMB5-driver
+	url = https://github.com/AlexKletn/PM8150B-SMB5-driver.git
+[submodule "workspaces/components/usb/drivers/PS5169-driver"]
+	path = workspaces/components/usb/drivers/PS5169-driver
+	url = https://github.com/AlexKletn/PS5169-driver.git
+[submodule "workspaces/components/host-harvester"]
+	path = workspaces/components/host-harvester
+	url = https://github.com/AlexKletn/host-harvester.git
+[submodule "workspaces/components/boot/Initium"]
+	path = workspaces/components/boot/Initium
+	url = https://github.com/AlexKletn/Initium.git
+[submodule "workspaces/components/sensors/feeling-relay"]
+	path = workspaces/components/sensors/feeling-relay
+	url = https://github.com/AlexKletn/feeling-relay.git
+[submodule "SM8250-NPU-driver"]
+	path = workspaces/components/computing/blocks/npu/SM8250-NPU-driver
+	url = https://github.com/AlexKletn/SM8250-NPU-driver.git

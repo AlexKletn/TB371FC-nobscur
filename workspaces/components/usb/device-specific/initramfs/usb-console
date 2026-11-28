@@ -1,0 +1,59 @@
+#!/bin/busybox sh
+
+set -eu
+
+busybox=/bin/busybox
+gadget=/sys/kernel/config/usb_gadget/nobscur
+
+status() {
+    printf 'USB console: %s\n' "$*" >/dev/console
+}
+
+"$busybox" mkdir -p /dev /proc /sys /run
+"$busybox" mount -t devtmpfs devtmpfs /dev
+"$busybox" mount -t proc proc /proc
+"$busybox" mount -t sysfs sysfs /sys
+"$busybox" mount -t tmpfs tmpfs /run
+status 'initializing board drivers'
+
+if ! /bin/initium /etc/initium/boot.toml >/dev/kmsg 2>&1; then
+    printf '<3>usb-console: early driver setup failed\n' >/dev/kmsg
+fi
+
+status 'loading CDC ACM'
+for module in libcomposite u_serial usb_f_acm; do
+    "$busybox" insmod "/modules/$module.ko"
+done
+"$busybox" mount -t configfs configfs /sys/kernel/config
+"$busybox" mkdir -p "$gadget"
+cd "$gadget"
+printf '0x1d6b\n' > idVendor
+printf '0x0104\n' > idProduct
+"$busybox" mkdir -p strings/0x409 configs/c.1 functions/acm.usb0
+printf 'Nobscur TB371FC USB console\n' > strings/0x409/product
+"$busybox" ln -s "$gadget/functions/acm.usb0" configs/c.1/acm.usb0
+
+status 'waiting for a USB device controller'
+attempt=0
+while :; do
+    for controller in /sys/class/udc/*; do
+        [ -e "$controller" ] || continue
+        printf '%s\n' "${controller##*/}" > UDC && break 2
+    done
+    attempt=$((attempt + 1))
+    if [ "$attempt" -eq 15 ]; then
+        status 'no UDC after 15 seconds'
+        "$busybox" dmesg | "$busybox" grep -Ei 'dwc3|a600000|a6f8800|88e3000|defer' |
+            "$busybox" tail -n 12 >/dev/console || true
+    fi
+    "$busybox" sleep 1
+done
+until [ -c /dev/ttyGS0 ]; do
+    "$busybox" sleep 1
+done
+
+status 'CDC ACM is bound'
+while :; do
+    "$busybox" sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1 || true
+    "$busybox" sleep 1
+done

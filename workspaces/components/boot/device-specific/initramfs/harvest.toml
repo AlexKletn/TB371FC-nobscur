@@ -1,0 +1,5 @@
+[[steps]]
+id = "collect-and-serve-host-data"
+kind = "command"
+program = "/bin/busybox"
+args = ["sh", "/etc/initium/host-harvester-early", "start"]

@@ -1,0 +1,15 @@
+0001-rust-kernel-interfaces.patch
+0002-qcom-scm-tzmem-qseecom.patch
+0003-qcom-fastrpc.patch
+0004-qcom-qdsp6-audio.patch
+0005-qcom-camss-rdi-and-gt9772.patch
+0006-typec-ps5169-and-displayport.patch
+seamless/drm-msm-seamless-refresh.patch
+0008-drm-msm-displayport-link.patch
+0009-power-mm8013.patch
+0010-qcom-q6asm-reset-pcm-positions.patch
+0011-power-mm8013-notify-capacity-changes.patch
+0012-power-mm8013-notify-temperature-changes.patch
+0013-power-mm8013-report-charger-pause.patch
+0014-typec-tcpm-configure-pps-power-path.patch
+0015-asoc-qcom-sm8250-configure-primary-tdm.patch

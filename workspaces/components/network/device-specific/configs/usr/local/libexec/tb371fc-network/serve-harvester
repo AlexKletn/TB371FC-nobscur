@@ -1,0 +1,37 @@
+#!/usr/bin/python3
+
+import os
+import socket
+import subprocess
+import sys
+
+COMMAND = [
+    "/usr/local/bin/host-harvester",
+    "serve",
+    "/var/lib/host-harvester",
+    "/run/host-harvester/socket",
+]
+
+
+def main():
+    address = os.environ["NOTIFY_SOCKET"]
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+
+    with subprocess.Popen(COMMAND, stdout=subprocess.PIPE) as child:
+        try:
+            if child.stdout.readline() != b"ready\n":
+                raise OSError("host-harvester did not report readiness")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notification:
+                notification.sendto(b"READY=1", address)
+            return child.wait()
+        finally:
+            if child.poll() is None:
+                child.terminate()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, KeyError) as error:
+        sys.exit(f"host-harvester: {error}")

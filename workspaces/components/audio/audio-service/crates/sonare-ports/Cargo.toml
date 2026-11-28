@@ -1,0 +1,9 @@
+[package]
+name = "sonare-ports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sonare-dsp.workspace = true
+sonare-ladspa.workspace = true

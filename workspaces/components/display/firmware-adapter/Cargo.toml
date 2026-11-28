@@ -1,0 +1,10 @@
+[package]
+name = "firmware-adapter"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+hharvester-storage = { path = "../../host-harvester/crates/hharvester-storage" }
+host-harvester = { path = "../../host-harvester/crates/host-harvester" }

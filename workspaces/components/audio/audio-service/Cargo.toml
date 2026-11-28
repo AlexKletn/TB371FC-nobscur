@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/audio-service",
+    "crates/audio-topology",
+    "crates/sonare-audiod",
+    "crates/sonare-dsp",
+    "crates/sonare-ladspa",
+    "crates/sonare",
+    "crates/sonare-ports",
+]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-2.0-only"
+version = "0.1.0"
+
+[workspace.dependencies]
+biquad = "0.6"
+sonare-dsp = { path = "crates/sonare-dsp" }
+sonare-ladspa = { path = "crates/sonare-ladspa" }
+sonare-ports = { path = "crates/sonare-ports" }

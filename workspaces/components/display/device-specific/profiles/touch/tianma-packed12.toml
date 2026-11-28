@@ -1,0 +1,5 @@
+strategy = "packed12-v1"
+firmware_name = "novatek/novatek_ts_tm_fw.bin"
+ilm_crc = 0x853e616a
+dlm_crc = 0x6e02a9a6
+pen_button_masks = [0x01, 0x02]

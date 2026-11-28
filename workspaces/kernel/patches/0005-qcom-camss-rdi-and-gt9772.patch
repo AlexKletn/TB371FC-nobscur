@@ -1,0 +1,289 @@
+diff --git a/drivers/media/i2c/dw9768.c b/drivers/media/i2c/dw9768.c
+index d037d3009c9a5e312372390083855d9df8fe2abe..818c748077ed62e07a4d4eb40b0db2618d71e5d0 100644
+--- a/drivers/media/i2c/dw9768.c
++++ b/drivers/media/i2c/dw9768.c
+@@ -5,6 +5,7 @@
+ #include <linux/i2c.h>
+ #include <linux/module.h>
+ #include <linux/pm_runtime.h>
++#include <linux/property.h>
+ #include <linux/regulator/consumer.h>
+ #include <media/v4l2-async.h>
+ #include <media/v4l2-ctrls.h>
+@@ -42,6 +43,18 @@
+  * DAC_LSB: D[7:0] (ADD: 0x04)
+  * D[9:0] DAC data input: positive output current = D[9:0] / 1023 * 100[mA]
+  */
++/*
++ * GT9772 wake-up sequence, taken verbatim from the stock actuator description
++ * of this very module (AX6637_ofilm_s5k4h7_main/actuatorDriver.xml).
++ *
++ * Without it the chip acknowledges DAC writes on the bus and does nothing: the
++ * lens never moves, and the picture stays at whatever focus the module powered
++ * up with. That is exactly how it looked - a perfectly flat focus curve across
++ * the whole travel.
++ */
++#define GT9772_STANDBY_ADDR			0xed
++#define GT9772_STANDBY_WAKE			0xab
++
+ #define DW9768_MSB_ADDR				0x03
+ #define DW9768_LSB_ADDR				0x04
+ #define DW9768_STATUS_ADDR			0x05
+@@ -100,6 +113,8 @@ static const char * const dw9768_supply_names[] = {
+ /* dw9768 device structure */
+ struct dw9768 {
+ 	struct regulator_bulk_data supplies[ARRAY_SIZE(dw9768_supply_names)];
++	/* This is a GT9772: it needs its own wake-up before it takes a DAC. */
++	bool gt9772;
+ 	struct v4l2_ctrl_handler ctrls;
+ 	struct v4l2_ctrl *focus;
+ 	struct v4l2_subdev sd;
+@@ -216,11 +231,40 @@ static int dw9768_set_dac(struct dw9768 *dw9768, u16 val)
+ 	return i2c_smbus_write_word_swapped(client, DW9768_MSB_ADDR, val);
+ }
+ 
++/* Stock wake-up of the GT9772: standby release, then ring control. */
++static int gt9772_wake(struct i2c_client *client)
++{
++	static const u8 nabor[][2] = {
++		{ GT9772_STANDBY_ADDR, GT9772_STANDBY_WAKE },
++		{ 0x06, 0x88 },
++		{ 0x07, 0x01 },
++		{ 0x08, 0x28 },
++	};
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < ARRAY_SIZE(nabor); i++) {
++		ret = i2c_smbus_write_byte_data(client, nabor[i][0], nabor[i][1]);
++		if (ret < 0)
++			return ret;
++		/* The standby release needs a millisecond before anything else. */
++		usleep_range(i ? 300 : 1000, i ? 400 : 1100);
++	}
++
++	return 0;
++}
++
+ static int dw9768_init(struct dw9768 *dw9768)
+ {
+ 	struct i2c_client *client = v4l2_get_subdevdata(&dw9768->sd);
+ 	int ret, val;
+ 
++	if (dw9768->gt9772) {
++		ret = gt9772_wake(client);
++		if (ret < 0)
++			return ret;
++	}
++
+ 	/* Reset DW9768_RING_PD_CONTROL_REG to default status 0x00 */
+ 	ret = i2c_smbus_write_byte_data(client, DW9768_RING_PD_CONTROL_REG,
+ 					DW9768_PD_MODE_OFF);
+@@ -417,6 +461,8 @@ static int dw9768_probe(struct i2c_client *client)
+ 	if (!dw9768)
+ 		return -ENOMEM;
+ 
++	dw9768->gt9772 = device_get_match_data(dev) != NULL;
++
+ 	/* Initialize subdev */
+ 	v4l2_i2c_subdev_init(&dw9768->sd, client, &dw9768_ops);
+ 
+@@ -530,6 +576,7 @@ static void dw9768_remove(struct i2c_client *client)
+ static const struct of_device_id dw9768_of_table[] = {
+ 	{ .compatible = "dongwoon,dw9768" },
+ 	{ .compatible = "giantec,gt9769" },
++	{ .compatible = "giantec,gt9772", .data = (void *)1 },
+ 	{}
+ };
+ MODULE_DEVICE_TABLE(of, dw9768_of_table);
+diff --git a/drivers/media/platform/qcom/camss/camss-csid-gen2.c b/drivers/media/platform/qcom/camss/camss-csid-gen2.c
+index eadcb2f7e3aaa1e8c6bf5e939339769aa55e7018..d3a77aec9a66a15b3cffde4ee1c5fbd0a86772e5 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid-gen2.c
++++ b/drivers/media/platform/qcom/camss/camss-csid-gen2.c
+@@ -111,6 +111,22 @@
+ 							+ 0x100 * (rdi))
+ #define CSID_RDI_IRQ_SUBSAMPLE_PERIOD(rdi)		((csid_is_lite(csid) ? 0x218 : 0x318)\
+ 							+ 0x100 * (rdi))
++/*
++ * Decimation by two: a four sample pattern with two samples taken. Two of four
++ * rather than one of two on purpose - the pair keeps the Bayer phase intact,
++ * whichever way the pattern bits are read by the hardware.
++ *
++ * The exact meaning of the two registers is not documented anywhere available,
++ * so both are tunable while it is being pinned down on hardware.
++ */
++static unsigned int csid_decimate_period = 4;
++module_param(csid_decimate_period, uint, 0644);
++MODULE_PARM_DESC(csid_decimate_period, "RDI pixel/line drop period");
++
++static unsigned int csid_decimate_pattern = 0x3;
++module_param(csid_decimate_pattern, uint, 0644);
++MODULE_PARM_DESC(csid_decimate_pattern, "RDI pixel/line drop pattern");
++
+ #define CSID_RDI_RPP_PIX_DROP_PATTERN(rdi)		((csid_is_lite(csid) ? 0x224 : 0x324)\
+ 							+ 0x100 * (rdi))
+ #define CSID_RDI_RPP_PIX_DROP_PERIOD(rdi)		((csid_is_lite(csid) ? 0x228 : 0x328)\
+@@ -257,9 +273,11 @@ static void __csid_configure_rdi_stream(
+ {
+ 	/* Source pads matching RDI channels on hardware. Pad 1 -> RDI0, Pad 2 -> RDI1, etc. */
+ 	struct v4l2_mbus_framefmt *input_format = &csid->fmt[MSM_CSID_PAD_FIRST_SRC + port];
++	struct v4l2_mbus_framefmt *sink_format = &csid->fmt[MSM_CSID_PAD_SINK];
+ 	const struct csid_format_info *format = csid_get_fmt_entry(csid->res->formats->formats,
+ 								   csid->res->formats->nformats,
+ 								   input_format->code);
++	bool drop_v = input_format->height * 2 <= sink_format->height;
+ 	u32 val;
+ 
+ 	/*
+@@ -279,8 +297,20 @@ static void __csid_configure_rdi_stream(
+ 	val = 1 << RDI_CFG0_BYTE_CNTR_EN;
+ 	val |= 1 << RDI_CFG0_FORMAT_MEASURE_EN;
+ 	val |= 1 << RDI_CFG0_TIMESTAMP_EN;
+-	/* note: for non-RDI path, this should be format->decode_format */
+-	val |= DECODE_FORMAT_PAYLOAD_ONLY << RDI_CFG0_DECODE_FORMAT;
++	val |= (u32)drop_v << RDI_CFG0_DROP_V_EN;
++	if (drop_v) {
++		/*
++		 * Dropping works on samples, so the payload has to be decoded
++		 * into them first and packed back afterwards. Left as the raw
++		 * payload it is a byte stream, and dropping bytes out of packed
++		 * MIPI data returns noise - which is exactly what it did.
++		 */
++		val |= format->decode_format << RDI_CFG0_DECODE_FORMAT;
++		val |= 1 << RDI_CFG0_PACKING_FORMAT;
++	} else {
++		/* note: for non-RDI path, this should be format->decode_format */
++		val |= DECODE_FORMAT_PAYLOAD_ONLY << RDI_CFG0_DECODE_FORMAT;
++	}
+ 	val |= format->data_type << RDI_CFG0_DATA_TYPE;
+ 	val |= vc << RDI_CFG0_VIRTUAL_CHANNEL;
+ 	val |= dt_id << RDI_CFG0_DT_ID;
+@@ -308,10 +338,10 @@ static void __csid_configure_rdi_stream(
+ 	val = 0;
+ 	writel_relaxed(val, csid->base + CSID_RDI_RPP_PIX_DROP_PATTERN(port));
+ 
+-	val = 1;
++	val = drop_v ? csid_decimate_period : 1;
+ 	writel_relaxed(val, csid->base + CSID_RDI_RPP_LINE_DROP_PERIOD(port));
+ 
+-	val = 0;
++	val = drop_v ? csid_decimate_pattern : 0;
+ 	writel_relaxed(val, csid->base + CSID_RDI_RPP_LINE_DROP_PATTERN(port));
+ 
+ 	val = 0;
+@@ -423,6 +453,7 @@ static void csid_subdev_init(struct csid
+ }
+ 
+ const struct csid_hw_ops csid_ops_gen2 = {
++	.decimation_supported = true,
+ 	.configure_stream = csid_configure_stream,
+ 	.configure_testgen_pattern = csid_configure_testgen_pattern,
+ 	.hw_version = csid_hw_version,
+diff --git a/drivers/media/platform/qcom/camss/camss-csid.c b/drivers/media/platform/qcom/camss/camss-csid.c
+index ed1820488c9878df91c173cd4ff0209dfa1e3a8c..71e723fb1e139a90fd325c40237a7116b0b70398 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid.c
++++ b/drivers/media/platform/qcom/camss/camss-csid.c
+@@ -846,10 +846,27 @@ static void csid_try_format(struct csid_device *csid,
+ 			/* Test generator is disabled, */
+ 			/* keep pad formats in sync */
+ 			u32 code = fmt->code;
++			u32 want_width = fmt->width;
++			u32 want_height = fmt->height;
++			struct v4l2_mbus_framefmt *sink;
+ 
+-			*fmt = *__csid_get_format(csid, sd_state,
+-						      MSM_CSID_PAD_SINK, which);
++			sink = __csid_get_format(csid, sd_state,
++						 MSM_CSID_PAD_SINK, which);
++			*fmt = *sink;
+ 			fmt->code = csid->res->hw_ops->src_pad_code(csid, fmt->code, 0, code);
++
++			/*
++			 * Half the sink HEIGHT is honoured: the RPP block drops
++			 * lines in hardware. Width follows the sink - the per
++			 * pixel drop of the same block returns noise, see the
++			 * comment in the gen2 backend. Sizes stay even, a Bayer
++			 * cell is two by two and an odd side cuts it in half.
++			 */
++			(void)want_width;
++			if (csid->res->hw_ops->decimation_supported &&
++			    want_height * 2 >= sink->height &&
++			    want_height * 4 <= sink->height * 3)
++				fmt->height = (sink->height / 2) & ~1;
+ 		} else {
+ 			/* Test generator is enabled, set format on source */
+ 			/* pad to allow test generator usage */
+diff --git a/drivers/media/platform/qcom/camss/camss-csid.h b/drivers/media/platform/qcom/camss/camss-csid.h
+index aedc96ed84b2fcc3f352160dcfd31554a671d0fc..fbaa8281d04a1a3156c35f4ef53218701a562a97 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid.h
++++ b/drivers/media/platform/qcom/camss/camss-csid.h
+@@ -75,6 +75,13 @@ struct csid_phy_config {
+ struct csid_device;
+ 
+ struct csid_hw_ops {
++	/*
++	 * Whether this CSID can drop pixels and lines on the RDI path, so a
++	 * source pad format half the sink one is programmed in hardware
++	 * instead of being refused.
++	 */
++	bool decimation_supported;
++
+ 	/*
+ 	 * configure_stream - Configures and starts CSID input stream
+ 	 * @csid: CSID device
+diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
+index 9335636d7c4dfc7263af79f0bc8a3f87bd5108d4..12f91558bd5a38f7cb899645f5db737b541c3e22 100644
+--- a/drivers/media/platform/qcom/camss/camss.c
++++ b/drivers/media/platform/qcom/camss/camss.c
+@@ -4572,17 +4572,29 @@ static int camss_link_entities(struct camss *camss)
+ 	int i, j, k;
+ 	int ret;
+ 
++	/*
++	 * Связи создаются СО СДВИГОМ: csiphy N первой перечисляет csid N.
++	 *
++	 * ⚠️ Ни одна связь не пропадает - меняется только порядок. Но порядок
++	 * здесь имеет вес: обходчик графа в libcamera идёт в ширину и берёт
++	 * ПЕРВЫЙ найденный узел захвата, один раз и навсегда. При одинаковом
++	 * порядке у всех csiphy все камеры получали csid0, и вторая при запуске
++	 * получала "entity msm_csid0 in use" - две камеры сразу не работали
++	 * вовсе, хотя свободных csid оставалось три.
++	 */
+ 	for (i = 0; i < camss->res->csiphy_num; i++) {
+ 		for (j = 0; j < camss->res->csid_num; j++) {
++			unsigned int csid = (i + j) % camss->res->csid_num;
++
+ 			ret = media_create_pad_link(&camss->csiphy[i].subdev.entity,
+ 						    MSM_CSIPHY_PAD_SRC,
+-						    &camss->csid[j].subdev.entity,
++						    &camss->csid[csid].subdev.entity,
+ 						    MSM_CSID_PAD_SINK,
+ 						    0);
+ 			if (ret < 0) {
+ 				camss_link_err(camss,
+ 					       camss->csiphy[i].subdev.entity.name,
+-					       camss->csid[j].subdev.entity.name,
++					       camss->csid[csid].subdev.entity.name,
+ 					       ret);
+ 				return ret;
+ 			}
+@@ -4626,11 +4638,17 @@ static int camss_link_entities(struct camss *camss)
+ 					}
+ 				}
+ 	} else {
++		/*
++		 * И здесь тот же сдвиг, по той же причине: csid N первым
++		 * перечисляет vfe N. Развести камеры по разным csid мало -
++		 * сойдясь на одном vfe0_rdi0, они снова не уживутся.
++		 */
+ 		for (i = 0; i < camss->res->csid_num; i++)
+ 			for (k = 0; k < camss->res->vfe_num; k++)
+-				for (j = 0; j < camss->vfe[k].res->line_num; j++) {
++				for (j = 0; j < camss->vfe[(i + k) % camss->res->vfe_num].res->line_num; j++) {
++					unsigned int v = (i + k) % camss->res->vfe_num;
+ 					struct v4l2_subdev *csid = &camss->csid[i].subdev;
+-					struct v4l2_subdev *vfe = &camss->vfe[k].line[j].subdev;
++					struct v4l2_subdev *vfe = &camss->vfe[v].line[j].subdev;
+ 
+ 					ret = media_create_pad_link(&csid->entity,
+ 								    MSM_CSID_PAD_FIRST_SRC + j,

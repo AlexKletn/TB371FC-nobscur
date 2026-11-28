@@ -1,0 +1,121 @@
+[[sources]]
+path = "/dev/disk/by-partlabel/persist"
+filesystem = "ext4"
+
+[[sources.entries]]
+key = "bluetooth.address"
+path = "bd_addr.bin"
+kind = "text"
+
+[[sources.entries]]
+key = "wifi.address"
+path = "qca6390/wlan_mac.bin"
+kind = "text"
+
+[[sources]]
+path = "/dev/disk/by-partlabel/super"
+filesystem = "ext4"
+logical_partition = { name = "vendor_a", slot = 1 }
+
+[[sources.entries]]
+key = "touch.firmware"
+path = "firmware/novatek_ts_tm_fw_6.bin"
+kind = "file"
+
+[[sources.entries]]
+key = "gpu.sqe"
+path = "firmware/a650_sqe.fw"
+kind = "file"
+
+[[sources.entries]]
+key = "gpu.gmu"
+path = "firmware/a650_gmu.bin"
+kind = "file"
+
+[[sources]]
+path = "/dev/disk/by-partlabel/modem_b"
+filesystem = "vfat"
+
+[[sources.entries]]
+key = "wifi.amss"
+path = "image/qca6390/amss20.bin"
+kind = "file"
+
+[[sources.entries]]
+key = "wifi.m3"
+path = "image/qca6390/m3.bin"
+kind = "file"
+
+[[sources.entries]]
+key = "wifi.stock-bdwlan"
+path = "image/qca6390/bdwlan.elf"
+kind = "file"
+
+[[sources.entries]]
+key = "tz.goodixfp.mdt"
+path = "image/goodixfp.mdt"
+kind = "file"
+
+[[sources.entries]]
+key = "tz.goodixfp.b00"
+path = "image/goodixfp.b00"
+kind = "file"
+
+[[sources.entries]]
+key = "tz.goodixfp.b01"
+path = "image/goodixfp.b01"
+kind = "file"
+
+[[sources.entries]]
+key = "tz.goodixfp.b02"
+path = "image/goodixfp.b02"
+kind = "file"
+
+[[sources.entries]]
+key = "tz.goodixfp.b03"
+path = "image/goodixfp.b03"
+kind = "file"
+
+[[sources.entries]]
+key = "tz.goodixfp.b04"
+path = "image/goodixfp.b04"
+kind = "file"
+
+[[sources.entries]]
+key = "tz.goodixfp.b05"
+path = "image/goodixfp.b05"
+kind = "file"
+
+[[sources.entries]]
+key = "tz.goodixfp.b06"
+path = "image/goodixfp.b06"
+kind = "file"
+
+[[sources.entries]]
+key = "tz.goodixfp.b07"
+path = "image/goodixfp.b07"
+kind = "file"
+
+[[sources]]
+path = "/dev/disk/by-partlabel/bluetooth_b"
+filesystem = "vfat"
+
+[[sources.entries]]
+key = "bluetooth.rampatch.10"
+path = "image/htbtfw10.tlv"
+kind = "file"
+
+[[sources.entries]]
+key = "bluetooth.rampatch.20"
+path = "image/htbtfw20.tlv"
+kind = "file"
+
+[[sources.entries]]
+key = "bluetooth.nvm.10"
+path = "image/htnv10.bin"
+kind = "file"
+
+[[sources.entries]]
+key = "bluetooth.nvm.20"
+path = "image/htnv20.bin"
+kind = "file"

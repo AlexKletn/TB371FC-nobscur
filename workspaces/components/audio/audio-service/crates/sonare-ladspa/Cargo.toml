@@ -1,0 +1,5 @@
+[package]
+name = "sonare-ladspa"
+version.workspace = true
+edition.workspace = true
+license.workspace = true

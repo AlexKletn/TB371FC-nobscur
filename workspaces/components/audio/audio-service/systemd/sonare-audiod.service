@@ -1,0 +1,12 @@
+[Unit]
+Description=Sonare spatial audio controls
+After=pipewire.service
+Wants=pipewire.service
+
+[Service]
+ExecStart=/usr/local/bin/sonare-audiod
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

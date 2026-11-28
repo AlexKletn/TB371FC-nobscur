@@ -1,0 +1,14 @@
+[Unit]
+Description=Set the TB371FC Bluetooth controller address
+Requires=host-harvester.service
+After=host-harvester.service
+Before=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/tb371fc-network/apply-address bluetooth
+TimeoutStartSec=25s
+RemainAfterExit=yes
+
+[Install]
+WantedBy=bluetooth.service

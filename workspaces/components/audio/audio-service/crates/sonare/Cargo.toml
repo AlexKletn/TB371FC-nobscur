@@ -1,0 +1,13 @@
+[package]
+name = "sonare"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sonare-dsp.workspace = true
+sonare-ladspa.workspace = true
+sonare-ports.workspace = true

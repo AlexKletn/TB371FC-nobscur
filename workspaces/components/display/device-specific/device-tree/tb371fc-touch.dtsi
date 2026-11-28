@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+&qupv3_id_2 {
+	status = "okay";
+};
+
+&spi14 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&qup_spi14_data_clk>, <&qup_spi14_cs>;
+
+	touchscreen@0 {
+		compatible = "novatek,nt36532-ts";
+		reg = <0>;
+		spi-max-frequency = <9600000>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <68 IRQ_TYPE_EDGE_RISING>;
+		reset-gpios = <&tlmm 56 GPIO_ACTIVE_HIGH>;
+
+		panel = <&display_panel>;
+		touchscreen-size-x = <2944>;
+		touchscreen-size-y = <1840>;
+		touchscreen-inverted-x;
+		touchscreen-swapped-x-y;
+		novatek,pen-support;
+		novatek,stylus-resol-double;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_irq_pins>, <&touch_reset_pins>;
+	};
+};
+
+&tlmm {
+	touch_irq_pins: touch-irq-state {
+		pins = "gpio68";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
+	};
+
+	touch_reset_pins: touch-reset-state {
+		pins = "gpio56";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
+	};
+};

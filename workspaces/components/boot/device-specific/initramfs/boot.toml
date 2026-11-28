@@ -1,0 +1,83 @@
+[[steps]]
+id = "load-qcom-gpi-dma"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/gpi.ko"]
+
+[[steps]]
+id = "load-qcom-vadc-common"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/qcom-vadc-common.ko"]
+
+[[steps]]
+id = "load-qcom-spmi-adc5"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/qcom-spmi-adc5.ko"]
+
+[[steps]]
+id = "load-qcom-usb-vbus-regulator"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/qcom_usb_vbus-regulator.ko"]
+
+[[steps]]
+id = "load-pm8150b-smb5"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/pm8150b_smb5.ko"]
+
+[[steps]]
+id = "load-qcom-refgen-regulator"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/qcom-refgen-regulator.ko"]
+
+[[steps]]
+id = "load-gpio-shared-proxy"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/gpio-shared-proxy.ko"]
+
+[[steps]]
+id = "load-qcom-snps-femto-v2"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/phy-qcom-snps-femto-v2.ko"]
+
+[[steps]]
+id = "load-fsa4480"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/fsa4480.ko"]
+
+[[steps]]
+id = "load-ps5169"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/ps5169.ko"]
+
+[[steps]]
+id = "load-spi-geni-qcom"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/spi-geni-qcom.ko"]
+
+[[steps]]
+id = "load-rtc-pm8xxx"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/rtc-pm8xxx.ko"]
+
+[[steps]]
+id = "load-camcc-sm8250"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/camcc-sm8250.ko"]
+
+[[steps]]
+id = "load-i2c-qcom-cci"
+kind = "command"
+program = "/bin/busybox"
+args = ["insmod", "/modules/i2c-qcom-cci.ko"]

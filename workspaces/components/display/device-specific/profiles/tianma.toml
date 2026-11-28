@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+strategy = "dsi-command-sequence-v1"
+
+[panel]
+preferred_refresh_hz = 120
+vddio_settle_ms = 20
+hdisplay = 2944
+hsync = 24
+hback = 120
+vdisplay = 1840
+vsync = 2
+vback = 182
+reset = [
+    { asserted = true, delay_ms = 10 },
+    { asserted = false, delay_ms = 10 },
+    { asserted = true, delay_ms = 10 },
+    { asserted = false, delay_ms = 10 },
+    { asserted = true, delay_ms = 10 },
+    { asserted = false, delay_ms = 10 },
+]
+
+[dsi]
+lanes = 4
+version_major = 1
+version_minor = 1
+slice_width = 736
+slice_height = 20
+slices_per_channel = 2
+bits_per_component = 8
+bits_per_pixel = 128
+block_prediction = true
+burst_mode = true
+noncontinuous_clock = true
+
+[ktz8866]
+sink_mask = 0x0f
+led_config_1 = 0xdb
+led_config_2 = 0xed
+dimming = 0xaa
+led_option_2 = 0x37
+pwm_ramp = 0xa5
+boost = 0x2e
+positive_bias = 0x24
+negative_bias = 0x24
+bias_step_ms = 5
+settle_on_ms = 10
+settle_off_ms = 100
+
+[commands.init]
+link_mode = "lp"
+packets = [
+    { type = "long", payload = [0xff, 0x20] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0x32, 0x72] },
+    { type = "long", payload = [0xff, 0x10] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0x3b, 0x03, 0xb8, 0x1a, 0x0a, 0x0a, 0x00] },
+    { type = "long", payload = [0xff, 0x27] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0x13, 0x06] },
+    { type = "long", payload = [0xd0, 0x31] },
+    { type = "long", payload = [0xd1, 0x84] },
+    { type = "long", payload = [0xd2, 0x38] },
+    { type = "long", payload = [0xff, 0x25] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0x0f, 0x20] },
+    { type = "long", payload = [0xff, 0x23] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0xbc, 0x04, 0x00, 0x3c] },
+    { type = "long", payload = [0xff, 0x10] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0xff, 0x23] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0x00, 0x60] },
+    { type = "long", payload = [0x07, 0x20] },
+    { type = "long", payload = [0x08, 0x01] },
+    { type = "long", payload = [0x09, 0xc2] },
+    { type = "long", payload = [0x10, 0x00] },
+    { type = "long", payload = [0x11, 0x03] },
+    { type = "long", payload = [0x12, 0x41] },
+    { type = "long", payload = [0x15, 0x64] },
+    { type = "long", payload = [0x16, 0x15] },
+    { type = "long", payload = [0x30, 0xff] },
+    { type = "long", payload = [0x31, 0xff] },
+    { type = "long", payload = [0x32, 0xff] },
+    { type = "long", payload = [0x33, 0xfc] },
+    { type = "long", payload = [0x34, 0xf9] },
+    { type = "long", payload = [0x35, 0xf5] },
+    { type = "long", payload = [0x36, 0xf2] },
+    { type = "long", payload = [0x37, 0xf0] },
+    { type = "long", payload = [0x38, 0xed] },
+    { type = "long", payload = [0x39, 0xeb] },
+    { type = "long", payload = [0x3a, 0xe8] },
+    { type = "long", payload = [0x3b, 0xe5] },
+    { type = "long", payload = [0x3d, 0xe3] },
+    { type = "long", payload = [0x3f, 0xe0] },
+    { type = "long", payload = [0x40, 0xde] },
+    { type = "long", payload = [0x41, 0xdb] },
+    { type = "long", payload = [0x58, 0xff] },
+    { type = "long", payload = [0x59, 0xff] },
+    { type = "long", payload = [0x5a, 0xfa] },
+    { type = "long", payload = [0x5b, 0xf7] },
+    { type = "long", payload = [0x5c, 0xf2] },
+    { type = "long", payload = [0x5d, 0xeb] },
+    { type = "long", payload = [0x5e, 0xe3] },
+    { type = "long", payload = [0x5f, 0xd9] },
+    { type = "long", payload = [0x60, 0xd1] },
+    { type = "long", payload = [0x61, 0xcc] },
+    { type = "long", payload = [0x62, 0xc7] },
+    { type = "long", payload = [0x63, 0xbf] },
+    { type = "long", payload = [0x64, 0xba] },
+    { type = "long", payload = [0x65, 0xb5] },
+    { type = "long", payload = [0x66, 0xb0] },
+    { type = "long", payload = [0x67, 0xab] },
+    { type = "long", payload = [0x19, 0x00] },
+    { type = "long", payload = [0x1a, 0x02] },
+    { type = "long", payload = [0x1b, 0x04] },
+    { type = "long", payload = [0x1c, 0x08] },
+    { type = "long", payload = [0x1d, 0x0e] },
+    { type = "long", payload = [0x1e, 0x14] },
+    { type = "long", payload = [0x1f, 0x18] },
+    { type = "long", payload = [0x20, 0x1e] },
+    { type = "long", payload = [0x21, 0x22] },
+    { type = "long", payload = [0x22, 0x26] },
+    { type = "long", payload = [0x23, 0x2a] },
+    { type = "long", payload = [0x24, 0x30] },
+    { type = "long", payload = [0x25, 0x34] },
+    { type = "long", payload = [0x26, 0x38] },
+    { type = "long", payload = [0x27, 0x3c] },
+    { type = "long", payload = [0x28, 0x3f] },
+    { type = "long", payload = [0x29, 0x10] },
+    { type = "long", payload = [0x2b, 0x28] },
+    { type = "long", payload = [0xff, 0x10] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0x51, 0x07, 0xff] },
+    { type = "long", payload = [0x53, 0x2c] },
+    { type = "long", payload = [0x55, 0x01] },
+    { type = "short", payload = [0x11], delay_ms = 120 },
+    { type = "short", payload = [0x29], delay_ms = 100 },
+]
+
+[commands.shutdown]
+link_mode = "hs"
+packets = [
+    { type = "short", payload = [0x28], delay_ms = 15 },
+    { type = "short", payload = [0x10], delay_ms = 60 },
+]
+
+[commands.standard_refresh]
+link_mode = "lp"
+packets = [
+    { type = "long", payload = [0xff, 0x10] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0xb3, 0x40] },
+]
+
+[commands.high_refresh]
+link_mode = "lp"
+packets = [
+    { type = "long", payload = [0xff, 0x10] },
+    { type = "long", payload = [0xfb, 0x01] },
+    { type = "long", payload = [0xb3, 0x00] },
+]
+
+[[modes]]
+refresh_hz = 30
+hfront = 402
+vfront = 6176
+post_init = "standard_refresh"
+
+[[modes]]
+refresh_hz = 60
+hfront = 402
+vfront = 2076
+post_init = "standard_refresh"
+
+[[modes]]
+refresh_hz = 120
+hfront = 402
+vfront = 26
+post_init = "standard_refresh"
+
+[[modes]]
+refresh_hz = 144
+hfront = 146
+vfront = 26
+post_init = "high_refresh"

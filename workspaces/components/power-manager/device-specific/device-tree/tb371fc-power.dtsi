@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include <dt-bindings/iio/qcom,spmi-vadc.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/usb/pd.h>
+
+/ {
+	battery: battery {
+		compatible = "simple-battery";
+		energy-full-design-microwatt-hours = <39400000>;
+		charge-full-design-microamp-hours = <10200000>;
+		voltage-min-design-microvolt = <3870000>;
+		voltage-max-design-microvolt = <4490000>;
+
+		/* The charge limit follows ABL's 4.40 V setting. */
+		constant-charge-voltage-max-microvolt = <4400000>;
+		constant-charge-current-max-microamp = <3000000>;
+		charge-term-current-microamp = <1600000>;
+		re-charge-voltage-microvolt = <4200000>;
+		operating-range-celsius = <0 50>;
+		ambient-celsius = <1 47>;
+	};
+};
+
+&i2c3 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	fuel_gauge: fuel-gauge@55 {
+		compatible = "mitsumi,mm8013";
+		reg = <0x55>;
+		monitored-battery = <&battery>;
+	};
+};
+
+&pm8150l_adc {
+	channel@4f {
+		reg = <ADC5_AMUX_THM3_100K_PU>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+		label = "chg_skin_therm";
+	};
+};
+
+&spmi_bus {
+	pmic@2 {
+		charger@1000 {
+			compatible = "qcom,pm8150b-smb5";
+			reg = <0x1000 0x700>;
+			interrupts = <0x2 0x16 0x1 IRQ_TYPE_EDGE_RISING>;
+			interrupt-names = "wdog-bark";
+
+			monitored-battery = <&battery>;
+			battery-supply = <&fuel_gauge>;
+			usb-supply = <&pm8150b_typec>;
+
+			qcom,initialize-charger;
+			qcom,aicl-enabled;
+			qcom,manage-charging;
+			qcom,expose-charge-controls;
+			qcom,report-charge-status;
+			qcom,charge-start-percent = <75>;
+			qcom,charge-stop-percent = <80>;
+			qcom,charge-temperature-min-decicelsius = <100>;
+			qcom,charge-temperature-max-decicelsius = <449>;
+
+			io-channels = <&pm8150l_adc ADC5_AMUX_THM3_100K_PU>;
+			io-channel-names = "charger-skin";
+			qcom,skin-thermal-sample-milliseconds = <1000>;
+			qcom,skin-thermal-trips = <36000 34000 1600000 3000000>,
+						  <38000 36000 1400000 2800000>,
+						  <40000 38000 1200000 2600000>,
+						  <42000 40000 800000 2400000>,
+						  <44000 42000 500000 2100000>,
+						  <46000 44000 500000 2100000>,
+						  <50000 46000 500000 2100000>;
+
+			qcom,fixed-pd-millivolts = <5000>;
+			qcom,pps-range-millivolts = <5000 9000>;
+			qcom,auto-pps;
+			qcom,auto-pps-delay-milliseconds = <250>;
+			qcom,auto-pps-target-millivolts = <9000>;
+			qcom,pd-input-steps-microamp = <1000000 1500000 2000000
+						       2250000 2500000 2750000>;
+			qcom,pd-input-sample-milliseconds = <250>;
+			qcom,pd-input-settle-samples = <2>;
+			qcom,pd-input-max-samples = <8>;
+		};
+	};
+};
+
+&pm8150b_typec {
+	connector {
+		op-sink-microwatt = <15000000>;
+		pps-max-microamp = <2800000>;
+		pps-operating-microwatt = <5000000>;
+		pps-requires-power-path;
+		sink-pdos = <PDO_FIXED(5000, 3000,
+				      PDO_FIXED_DUAL_ROLE |
+				      PDO_FIXED_USB_COMM |
+				      PDO_FIXED_DATA_SWAP)>;
+	};
+};

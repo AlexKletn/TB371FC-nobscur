@@ -1,0 +1,70 @@
+#!/usr/bin/python3
+
+from pathlib import Path
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+from bluetooth_management import set_address
+
+SOCKET = "/run/host-harvester/socket"
+HARVESTER = "/usr/local/bin/host-harvester"
+WIFI_KEY = "wifi.address"
+BLUETOOTH_KEY = "bluetooth.address"
+WIFI_INTERFACE = "wlp1s0"
+NM_DIRECTORY = Path("/run/NetworkManager/conf.d")
+
+
+def read_address(key):
+    value = subprocess.check_output([HARVESTER, "get-text", SOCKET, key]).strip(b"\0 \t\r\n")
+    if key == WIFI_KEY:
+        match = re.fullmatch(rb"Intf0MacAddress=([0-9A-Fa-f]{12})", value)
+        value = match[1] if match else b""
+    else:
+        if not re.fullmatch(rb"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", value):
+            value = b""
+        value = value.replace(b":", b"")
+
+    if not value:
+        raise ValueError(f"{key} has an invalid format")
+    address = bytes.fromhex(value.decode("ascii"))
+    if not any(address) or address[0] & 1:
+        raise ValueError(f"{key} must be a nonzero unicast address")
+    return address
+
+
+def configure_wifi(address):
+    NM_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    destination = NM_DIRECTORY / "90-tb371fc-wifi-address.conf"
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="ascii", prefix=".tb371fc-wifi-", dir=NM_DIRECTORY, delete=False
+    ) as pending:
+        temporary = Path(pending.name)
+        try:
+            pending.write(
+                "[connection-tb371fc-wifi-address]\n"
+                f"match-device=interface-name:={WIFI_INTERFACE}\n"
+                f"wifi.cloned-mac-address={address.hex(':')}\n"
+            )
+            pending.close()
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def main():
+    if sys.argv[1:] == ["wifi"]:
+        configure_wifi(read_address(WIFI_KEY))
+    elif sys.argv[1:] == ["bluetooth"]:
+        set_address(read_address(BLUETOOTH_KEY)[::-1])
+    else:
+        raise ValueError("expected wifi or bluetooth")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"tb371fc-network: {error}")

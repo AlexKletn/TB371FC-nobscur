@@ -1,0 +1,118 @@
+request_timeout_ms = 4000
+sample_timeout_ms = 5000
+# Enable after loading feelrel_iio on the target kernel.
+# iio_accelerometer_device = "/dev/feelrel-iio-accel"
+# iio_gyroscope_device = "/dev/feelrel-iio-gyro"
+# iio_magnetometer_device = "/dev/feelrel-iio-magn"
+# iio_measurements_directory = "/dev"
+
+[slpi]
+accelerometer_channel = "accel"
+cover_channel = "hall"
+wake_gesture_channel = "wake_gesture"
+tilt_channel = "tilt"
+accelerometer_hz = 5.0
+timestamp_hz = 19200000
+
+[slpi.gyroscope]
+channel = "gyro"
+hz = 5.0
+
+[slpi.magnetometer]
+channel = "mag"
+hz = 5.0
+
+[slpi.measurements]
+illuminance = "ambient_light"
+orientation = "device_orient"
+pedometer = "pedometer"
+significant_motion = "sig_motion"
+psmd = "psmd"
+color = { channel = "rgb", hz = 5.0 }
+gravity = { channel = "gravity", hz = 5.0 }
+rotation = { channel = "rotv", hz = 5.0 }
+game_rotation = { channel = "game_rv", hz = 5.0 }
+geomagnetic_rotation = { channel = "geomag_rv", hz = 5.0 }
+
+[slpi.reports]
+wake = 779
+tilt = 774
+significant_motion = 772
+
+[slpi.reports.acceleration]
+message = 1025
+field = 1
+order = [0, 1, 2]
+
+[slpi.reports.gyroscope]
+message = 1025
+field = 1
+order = [0, 1, 2]
+
+[slpi.reports.magnetometer]
+message = 1025
+field = 1
+order = [0, 1, 2]
+
+[slpi.reports.illuminance]
+message = 1025
+field = 1
+order = [0]
+
+[slpi.reports.color]
+message = 1025
+field = 1
+order = [0, 1, 2, 3, 4, 5, 6, 7]
+
+[slpi.reports.gravity]
+message = 1025
+field = 1
+order = [0, 1, 2, 3, 4, 5]
+
+[slpi.reports.rotation]
+message = 1025
+field = 1
+order = [0, 1, 2, 3]
+
+[slpi.reports.game_rotation]
+message = 1025
+field = 1
+order = [0, 1, 2, 3]
+
+[slpi.reports.geomagnetic_rotation]
+message = 1025
+field = 1
+order = [0, 1, 2, 3]
+
+[slpi.reports.cover]
+message = 770
+field = 1
+open = 0
+closed = 1
+
+[slpi.reports.orientation]
+message = 776
+field = 1
+states = [0, 1, 2, 3]
+
+[slpi.reports.steps]
+messages = [775, 1028]
+field = 1
+
+[slpi.reports.psmd]
+message = 768
+request = 512
+mode_field = 1
+moving = 1
+stationary = 0
+
+[input]
+lid_device = "feeling-relay lid"
+gesture_device = "feeling-relay gestures"
+wake_code = 1
+tilt_code = 2
+
+[input.motion]
+significant = 3
+moving = 4
+stationary = 5

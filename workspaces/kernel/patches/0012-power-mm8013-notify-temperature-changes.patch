@@ -1,0 +1,30 @@
+diff --git a/drivers/power/supply/mm8013.c b/drivers/power/supply/mm8013.c
+--- a/drivers/power/supply/mm8013.c
++++ b/drivers/power/supply/mm8013.c
+@@ -50,6 +50,8 @@
+ 	struct delayed_work charge_poll;
+ 	int last_charge_percent;
+ 	int last_status;
++	int last_temperature;
++	bool temperature_valid;
+ };
+ 
+ static int mm8013_checkdevice(struct mm8013_chip *chip)
+@@ -284,6 +286,17 @@
+ 		changed = true;
+ 	}
+ 
++	if (!mm8013_get_property(chip->supply, POWER_SUPPLY_PROP_TEMP, &value)) {
++		if (!chip->temperature_valid || value.intval != chip->last_temperature) {
++			chip->last_temperature = value.intval;
++			chip->temperature_valid = true;
++			changed = true;
++		}
++	} else if (chip->temperature_valid) {
++		chip->temperature_valid = false;
++		changed = true;
++	}
++
+ 	return changed;
+ }
+ 

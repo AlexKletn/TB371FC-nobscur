@@ -1,0 +1,48 @@
+diff --git a/drivers/gpu/drm/msm/dp/dp_link.c b/drivers/gpu/drm/msm/dp/dp_link.c
+index 34a91e194a124ef5372f13352f7b3513aa88da2a..899c7ae814f1183e49f439881272fc03e2d67d9a 100644
+--- a/drivers/gpu/drm/msm/dp/dp_link.c
++++ b/drivers/gpu/drm/msm/dp/dp_link.c
+@@ -55,12 +55,31 @@ static int msm_dp_aux_link_power_up(struct drm_dp_aux *aux,
+ 	ssize_t len;
+ 	int i;
+ 
+-	if (link->revision < 0x11)
+-		return 0;
++	/*
++	 * ⚠️ ОПЫТ (spinel): проверка версии убрана, приёмник будим всегда.
++	 *
++	 * Было: `if (link->revision < 0x11) return 0;` - то есть приёмник с
++	 * объявленной версией DPCD ниже 1.1 вообще не переводился в рабочее
++	 * состояние и оставался спящим. Снаружи это выглядит именно так, как у нас:
++	 * AUX жив и отвечает, возможности читаются, а обучение линии не проходит ни
++	 * на одной линии, ни на одной скорости, потому что приёмный тракт выключен
++	 * (DPCD 0x202 = 0x00, SINK_STATUS = 0).
++	 *
++	 * Вендорный драйвер такой проверки не делает и вдобавок прогоняет полный
++	 * цикл D3 -> D0 с выдержками из спецификации (200 мкс на срабатывание
++	 * выключения и 1 мс на выход из энергосбережения, DP 1.1, раздел 2.5.3.1).
++	 * Повторяем это здесь.
++	 */
++	drm_dbg_dp(aux->drm_dev, "SPINEL: DPCD revision 0x%02x\n", link->revision);
+ 
+ 	len = drm_dp_dpcd_readb(aux, DP_SET_POWER, &value);
+ 	if (len < 0)
+ 		return len;
++	drm_dbg_dp(aux->drm_dev, "SPINEL: DP_SET_POWER was 0x%02x\n", value);
++
++	/* Полный цикл питания приёмника, как у вендора. */
++	drm_dp_dpcd_writeb(aux, DP_SET_POWER, DP_SET_POWER_D3);
++	usleep_range(200, 205);
+ 
+ 	value &= ~DP_SET_POWER_MASK;
+ 	value |= DP_SET_POWER_D0;
+@@ -73,6 +92,9 @@ static int msm_dp_aux_link_power_up(struct drm_dp_aux *aux,
+ 			break;
+ 	}
+ 
++	if (drm_dp_dpcd_readb(aux, DP_SET_POWER, &value) >= 0)
++		drm_dbg_dp(aux->drm_dev, "SPINEL: DP_SET_POWER now 0x%02x\n", value);
++
+ 	return 0;
+ }
+ 

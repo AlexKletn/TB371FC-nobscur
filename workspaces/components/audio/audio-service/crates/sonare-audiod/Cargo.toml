@@ -1,0 +1,13 @@
+[package]
+name = "sonare-audiod"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sonare-ports.workspace = true
+sonare-ladspa.workspace = true
+sonare-dsp.workspace = true
+futures-util = "0.3"
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+zbus = { version = "5", default-features = false, features = ["tokio"] }

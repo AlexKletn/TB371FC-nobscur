@@ -1,0 +1,52 @@
+diff --git a/drivers/power/supply/mm8013.c b/drivers/power/supply/mm8013.c
+--- a/drivers/power/supply/mm8013.c
++++ b/drivers/power/supply/mm8013.c
+@@ -96,6 +96,32 @@
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+ };
+ 
++static void mm8013_apply_charger_pause(struct power_supply *psy, int *status)
++{
++	struct mm8013_chip *chip = power_supply_get_drvdata(psy);
++	union power_supply_propval charger;
++	u32 current_raw;
++	s16 battery_current;
++
++	if (power_supply_get_property_from_supplier(psy, POWER_SUPPLY_PROP_STATUS, &charger) ||
++	    charger.intval != POWER_SUPPLY_STATUS_NOT_CHARGING)
++		return;
++
++	if (regmap_read(chip->regmap, REG_AVERAGE_CURRENT, &current_raw))
++		return;
++
++	battery_current = (s16)current_raw;
++	if (battery_current < 0)
++		*status = POWER_SUPPLY_STATUS_DISCHARGING;
++	else if (!battery_current && *status != POWER_SUPPLY_STATUS_FULL)
++		*status = POWER_SUPPLY_STATUS_NOT_CHARGING;
++}
++
++static void mm8013_external_power_changed(struct power_supply *psy)
++{
++	power_supply_changed(psy);
++}
++
+ static int mm8013_get_property(struct power_supply *psy,
+ 			       enum power_supply_property psp,
+ 			       union power_supply_propval *val)
+@@ -207,6 +233,7 @@
+ 			val->intval = POWER_SUPPLY_STATUS_FULL;
+ 		else
+ 			val->intval = POWER_SUPPLY_STATUS_UNKNOWN;
++		mm8013_apply_charger_pause(psy, &val->intval);
+ 		break;
+ 	case POWER_SUPPLY_PROP_TEMP:
+ 		ret = regmap_read(chip->regmap, REG_TEMPERATURE, &regval);
+@@ -257,6 +284,7 @@
+ 	.properties		= mm8013_battery_props,
+ 	.num_properties		= ARRAY_SIZE(mm8013_battery_props),
+ 	.get_property		= mm8013_get_property,
++	.external_power_changed	= mm8013_external_power_changed,
+ };
+ 
+ static const struct regmap_config mm8013_regmap_config = {

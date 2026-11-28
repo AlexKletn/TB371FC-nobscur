@@ -1,0 +1,7 @@
+strategy = "big-endian16-v1"
+firmware_name = "novatek/novatek_ts_tm_fw_6.bin"
+ilm_crc = 0xa6d29104
+dlm_crc = 0xf3ddba01
+contact_wire_max = [18400, 29440]
+pen_wire_max = [0x47df, 0x72ff]
+pen_button_masks = [0x03, 0x00]

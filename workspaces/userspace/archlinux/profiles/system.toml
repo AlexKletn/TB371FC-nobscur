@@ -1,0 +1,30 @@
+package_lists = ["base.txt"]
+overlay = ["etc/fstab"]
+
+[[fragments]]
+component = "display"
+path = "etc/modprobe.d/nt36532.conf"
+
+[[fragments]]
+component = "display"
+path = "etc/udev/rules.d/99-spinel-backlight.rules"
+
+[[fragments]]
+component = "display"
+path = "etc/udev/rules.d/80-nt36532-firmware.rules"
+
+[[fragments]]
+component = "network"
+path = "etc/host-harvester.toml"
+
+[[fragments]]
+component = "network"
+path = "etc/systemd/system/host-harvester.service"
+
+[[fragments]]
+component = "network"
+path = "etc/systemd/system/multi-user.target.wants/host-harvester.service"
+
+[[fragments]]
+component = "network"
+path = "usr/local/libexec/tb371fc-network/serve-harvester"

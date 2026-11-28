@@ -1,0 +1,129 @@
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -17,7 +17,6 @@
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/notifier.h>
+-#include <linux/of.h>
+ #include <linux/power_supply.h>
+ #include <linux/proc_fs.h>
+ #include <linux/property.h>
+@@ -591,6 +590,9 @@
+ 	unsigned int nr_snk_vdo;
+ 
+ 	unsigned int operating_snk_mw;
++	unsigned int pps_max_ma;
++	unsigned int pps_operating_mw;
++	bool pps_requires_power_path;
+ 	bool update_sink_caps;
+ 
+ 	/* Requested current / voltage to the port partner */
+@@ -3747,19 +3749,10 @@
+ static BLOCKING_NOTIFIER_HEAD(tcpm_fixed_pd_notifiers);
+ static inline enum tcpm_state hard_reset_state(struct tcpm_port *port);
+ 
+-#define SPINEL_PPS_MAX_MA	2800
+-#define SPINEL_PPS_MIN_MW	5000
+-
+-static bool tcpm_spinel_power_path(struct tcpm_port *port)
+-{
+-	return of_machine_is_compatible("lenovo,spinel") &&
+-	       device_is_compatible(port->dev, "qcom,pm8150b-typec");
+-}
+-
+ static unsigned int tcpm_pps_operating_mw(struct tcpm_port *port)
+ {
+-	if (tcpm_spinel_power_path(port))
+-		return min(port->operating_snk_mw, SPINEL_PPS_MIN_MW);
++	if (port->pps_operating_mw)
++		return min(port->operating_snk_mw, port->pps_operating_mw);
+ 
+ 	return port->operating_snk_mw;
+ }
+@@ -3781,12 +3774,13 @@
+ 	};
+ 	int ret;
+ 
+-	if (event == TCPM_PPS_VALIDATE && tcpm_spinel_power_path(port) &&
+-	    current_ma > SPINEL_PPS_MAX_MA)
++	if (event == TCPM_PPS_VALIDATE && port->pps_max_ma &&
++	    current_ma > port->pps_max_ma)
+ 		return -ERANGE;
+ 
+ 	ret = blocking_notifier_call_chain(&tcpm_fixed_pd_notifiers, event, &transition);
+-	if (ret == NOTIFY_DONE && event >= TCPM_PPS_VALIDATE && tcpm_spinel_power_path(port))
++	if (ret == NOTIFY_DONE && event >= TCPM_PPS_VALIDATE &&
++	    port->pps_requires_power_path)
+ 		ret = notifier_from_errno(-EOPNOTSUPP);
+ 	ret = notifier_to_errno(ret);
+ 	if (ret)
+@@ -7881,9 +7875,9 @@
+ 	if (activate) {
+ 		port->pps_data.req_out_volt = port->supply_voltage;
+ 		port->pps_data.req_op_curr = port->current_limit;
+-		if (tcpm_spinel_power_path(port))
++		if (port->pps_max_ma)
+ 			port->pps_data.req_op_curr = min(port->pps_data.req_op_curr,
+-						       SPINEL_PPS_MAX_MA);
++						       port->pps_max_ma);
+ 	}
+ 	mutex_unlock(&port->lock);
+ 
+@@ -8440,6 +8434,28 @@
+ 		return 0;
+ 	}
+ 
++	if (fwnode_property_present(fwnode, "pps-max-microamp")) {
++		u32 ua;
++
++		ret = fwnode_property_read_u32(fwnode, "pps-max-microamp", &ua);
++		if (ret)
++			return ret;
++		if (!ua || ua > RDO_PROG_CURR_MASK * RDO_PROG_CURR_MA_STEP * 1000 || ua % (RDO_PROG_CURR_MA_STEP * 1000))
++			return -EINVAL;
++		port->pps_max_ma = ua / 1000;
++	}
++
++	if (fwnode_property_present(fwnode, "pps-operating-microwatt")) {
++		ret = fwnode_property_read_u32(fwnode, "pps-operating-microwatt", &uw);
++		if (ret)
++			return ret;
++		if (!uw || uw % 1000)
++			return -EINVAL;
++		port->pps_operating_mw = uw / 1000;
++	}
++	port->pps_requires_power_path = fwnode_property_read_bool(fwnode,
++								"pps-requires-power-path");
++
+ 	/* The following code are applicable to pd-capable ports, i.e. pd_supported is true. */
+ 
+ 	/* FRS can only be supported by DRP ports */
+diff --git a/Documentation/devicetree/bindings/connector/usb-connector.yaml b/Documentation/devicetree/bindings/connector/usb-connector.yaml
+--- a/Documentation/devicetree/bindings/connector/usb-connector.yaml
++++ b/Documentation/devicetree/bindings/connector/usb-connector.yaml
+@@ -334,6 +334,24 @@
+     minimum: 0
+     maximum: 100000
+ 
++
++  pps-max-microamp:
++    description: Maximum current in a PPS sink request.
++    minimum: 50000
++    maximum: 6350000
++    multipleOf: 50000
++
++  pps-operating-microwatt:
++    description: Operating power used for PPS sink requests, capped by
++      op-sink-microwatt. If omitted, PPS uses the normal sink operating power.
++    minimum: 1000
++    multipleOf: 1000
++
++  pps-requires-power-path:
++    description: PPS requires a listener to prepare and confirm the sink
++      power path during contract changes.
++    type: boolean
++
+ dependencies:
+   pd-disable: [typec-power-opmode]
+   sink-vdos-v1: [ sink-vdos ]

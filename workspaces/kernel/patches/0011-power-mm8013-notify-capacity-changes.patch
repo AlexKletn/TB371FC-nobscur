@@ -1,0 +1,91 @@
+diff --git a/drivers/power/supply/mm8013.c b/drivers/power/supply/mm8013.c
+index 788417da45dd95b63d9936a777ff7704e577033b..9de3273efa1b112a3e0fc3c838142480f6f51e11 100644
+--- a/drivers/power/supply/mm8013.c
++++ b/drivers/power/supply/mm8013.c
+@@ -4,7 +4,9 @@
+  * Copyright (c) 2023, Linaro Limited
+  */
+ #include <linux/delay.h>
++#include <linux/devm-helpers.h>
+ #include <linux/i2c.h>
++#include <linux/jiffies.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
+ 
+@@ -37,11 +39,17 @@
+ #define REG_DESIGN_CAPACITY		0x3c
+ /* TODO: 0x62-0x68 seem to contain 'MM8013C' in a length-prefixed, non-terminated string */
+ 
++#define MM8013_CHARGE_POLL_INTERVAL_MS	10000
++
+ #define DECIKELVIN_TO_DECIDEGC(t)	(t - 2731)
+ 
+ struct mm8013_chip {
+ 	struct i2c_client *client;
+ 	struct regmap *regmap;
++	struct power_supply *supply;
++	struct delayed_work charge_poll;
++	int last_charge_percent;
++	int last_status;
+ };
+ 
+ static int mm8013_checkdevice(struct mm8013_chip *chip)
+@@ -258,6 +266,39 @@ static const struct regmap_config mm8013_regmap_config = {
+ 	.val_format_endian = REGMAP_ENDIAN_LITTLE,
+ };
+ 
++static bool mm8013_refresh_charge(struct mm8013_chip *chip)
++{
++	union power_supply_propval value;
++	bool changed = false;
++
++	if (!mm8013_get_property(chip->supply, POWER_SUPPLY_PROP_CAPACITY, &value) &&
++	    value.intval >= 0 && value.intval <= 100 &&
++	    value.intval != chip->last_charge_percent) {
++		chip->last_charge_percent = value.intval;
++		changed = true;
++	}
++
++	if (!mm8013_get_property(chip->supply, POWER_SUPPLY_PROP_STATUS, &value) &&
++	    value.intval != chip->last_status) {
++		chip->last_status = value.intval;
++		changed = true;
++	}
++
++	return changed;
++}
++
++static void mm8013_poll_charge(struct work_struct *work)
++{
++	struct mm8013_chip *chip =
++		container_of(to_delayed_work(work), struct mm8013_chip, charge_poll);
++
++	if (mm8013_refresh_charge(chip))
++		power_supply_changed(chip->supply);
++
++	queue_delayed_work(system_freezable_power_efficient_wq, &chip->charge_poll,
++			   msecs_to_jiffies(MM8013_CHARGE_POLL_INTERVAL_MS));
++}
++
+ static int mm8013_probe(struct i2c_client *client)
+ {
+ 	struct power_supply_config psy_cfg = {};
+@@ -293,6 +334,18 @@ static int mm8013_probe(struct i2c_client *client)
+ 	if (IS_ERR(psy))
+ 		return PTR_ERR(psy);
+ 
++	chip->supply = psy;
++	chip->last_charge_percent = -1;
++	chip->last_status = -1;
++	mm8013_refresh_charge(chip);
++
++	ret = devm_delayed_work_autocancel(dev, &chip->charge_poll, mm8013_poll_charge);
++	if (ret)
++		return ret;
++
++	queue_delayed_work(system_freezable_power_efficient_wq, &chip->charge_poll,
++			   msecs_to_jiffies(MM8013_CHARGE_POLL_INTERVAL_MS));
++
+ 	return 0;
+ }
+ 

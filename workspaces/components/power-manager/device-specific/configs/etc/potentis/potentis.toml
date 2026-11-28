@@ -1,0 +1,15 @@
+[sources]
+fuel_gauge = "/sys/class/power_supply/mm8013"
+usb_c = "/sys/class/power_supply/tcpm-source-psy-c440000.spmi:pmic@2:typec@1500"
+
+[bindings.tablet_power]
+battery = "fuel_gauge"
+external_power = ["usb_c"]
+
+[devices.tablet_battery]
+kind = "battery"
+binding = "tablet_power"
+
+[devices.tablet_power_supply]
+kind = "line-power"
+binding = "tablet_power"

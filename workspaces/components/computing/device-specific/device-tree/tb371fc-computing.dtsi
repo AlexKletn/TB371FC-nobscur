@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-2.0-only AND BSD-3-Clause
+/* Copyright (c) 2022, The Linux Foundation. All rights reserved. */
+
+#include <dt-bindings/power/qcom,rpmhpd.h>
+
+/delete-node/ &adsp_mem;
+/delete-node/ &spss_mem;
+/delete-node/ &cdsp_secure_heap;
+
+/ {
+	memory {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x0 0x3bb00000>,
+		      <0x0 0xc0000000 0x1 0xc0000000>;
+	};
+
+	reserved-memory {
+		/* The DSP carveouts must match the layout protected by TrustZone. */
+		adsp_mem: memory@8a100000 {
+			reg = <0x0 0x8a100000 0x0 0x2500000>;
+			no-map;
+		};
+
+		spss_mem: memory@8C600000 {
+			reg = <0x0 0x8C600000 0x0 0x100000>;
+			no-map;
+		};
+
+		cdsp_secure_heap: memory@8C700000 {
+			reg = <0x0 0x8C700000 0x0 0x4600000>;
+			no-map;
+		};
+
+		ramoops@9e400000 {
+			compatible = "ramoops";
+			reg = <0x00 0x9e400000 0x00 0x100000>;
+			record-size = <0x20000>;
+			console-size = <0x20000>;
+			ftrace-size = <0x20000>;
+		};
+	};
+};
+
+&{/reserved-memory} {
+	spinel_adsp_heap: adsp-heap {
+		compatible = "shared-dma-pool";
+		alignment = <0x0 0x00400000>;
+		alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+		size = <0x0 0x00c00000>;
+		reusable;
+	};
+
+	fw_rsv_80880000: fw-rsv@80880000 {
+		reg = <0x0 0x80880000 0x0 0x00014000>;
+		no-map;
+	};
+	fw_rsv_9fff7000: fw-rsv@9fff7000 {
+		reg = <0x0 0x9fff7000 0x0 0x00009000>;
+		no-map;
+	};
+
+	fw_rsv_b0000000: fw-rsv@b0000000 {
+		reg = <0x0 0xb0000000 0x0 0x00500000>;
+		no-map;
+	};
+
+	fw_rsv_c5650000: fw-rsv@c5650000 {
+		reg = <0x0 0xc5650000 0x0 0x00770000>;
+		no-map;
+	};
+	fw_rsv_c74c9000: fw-rsv@c74c9000 {
+		reg = <0x0 0xc74c9000 0x0 0x00056000>;
+		no-map;
+	};
+	fw_rsv_c8250000: fw-rsv@c8250000 {
+		reg = <0x0 0xc8250000 0x0 0x000a0000>;
+		no-map;
+	};
+	fw_rsv_c8300000: fw-rsv@c8300000 {
+		reg = <0x0 0xc8300000 0x0 0x000b0000>;
+		no-map;
+	};
+	fw_rsv_c83c0000: fw-rsv@c83c0000 {
+		reg = <0x0 0xc83c0000 0x0 0x00050000>;
+		no-map;
+	};
+	fw_rsv_c8430000: fw-rsv@c8430000 {
+		reg = <0x0 0xc8430000 0x0 0x00020000>;
+		no-map;
+	};
+	fw_rsv_c8860000: fw-rsv@c8860000 {
+		reg = <0x0 0xc8860000 0x0 0x00010000>;
+		no-map;
+	};
+	fw_rsv_c9e30000: fw-rsv@c9e30000 {
+		reg = <0x0 0xc9e30000 0x0 0x00010000>;
+		no-map;
+	};
+	fw_rsv_c9e50000: fw-rsv@c9e50000 {
+		reg = <0x0 0xc9e50000 0x0 0x00090000>;
+		no-map;
+	};
+	fw_rsv_cb3f0000: fw-rsv@cb3f0000 {
+		reg = <0x0 0xcb3f0000 0x0 0x00090000>;
+		no-map;
+	};
+	fw_rsv_cb490000: fw-rsv@cb490000 {
+		reg = <0x0 0xcb490000 0x0 0x00120000>;
+		no-map;
+	};
+};
+
+&cpu7_opp_table {
+	cpu7_opp22: opp-3187200000 {
+		opp-hz = /bits/ 64 <3187200000>;
+		opp-peak-kBps = <8368000 51609600>;
+	};
+};
+
+&cdsp {
+	status = "okay";
+	firmware-name = "qcom/sm8250/spinel/cdsp.mbn";
+};
+
+&crypto {
+	status = "okay";
+};
+
+&gmu {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+
+	zap-shader {
+		memory-region = <&gpu_mem>;
+		firmware-name = "qcom/sm8250/spinel/a650_zap.mbn";
+	};
+};
+
+&venus {
+	firmware-name = "qcom/sm8250/spinel/venus.mbn";
+	status = "okay";
+};
+
+&soc {
+	spinel_npucc: clock-controller@9980000 {
+		compatible = "qcom,sm8250-npucc";
+		qcom,cx-performance-state = <RPMH_REGULATOR_LEVEL_TURBO_L1>;
+		reg = <0 0x09980000 0 0x10000>,
+		      <0 0x09800000 0 0x10000>,
+		      <0 0x09810000 0 0x10000>;
+		reg-names = "cc", "qdsp6ss", "qdsp6ss_pll";
+		clocks = <&rpmhcc RPMH_CXO_CLK>, <&rpmhcc RPMH_CXO_CLK_A>;
+		clock-names = "bi_tcxo", "bi_tcxo_ao";
+		power-domains = <&rpmhpd RPMHPD_CX>;
+		#clock-cells = <1>;
+		#reset-cells = <1>;
+		#power-domain-cells = <1>;
+		status = "okay";
+	};
+
+	spinel_npu: accelerator@9900000 {
+		compatible = "qcom,sm8250-npu";
+		firmware-name = "qcom/tb371fc/npu.mdt";
+		reg = <0 0x09900000 0 0x20000>,
+		      <0 0x099f0000 0 0x10000>,
+		      <0 0x17c00000 0 0x10000>,
+		      <0 0x1f400000 0 0x40000>;
+		reg-names = "tcm", "core", "apss_shared", "tcsr";
+		memory-region = <&npu_mem>;
+		iommus = <&apps_smmu 0x1081 0x400>,
+			 <&apps_smmu 0x1082 0x400>,
+			 <&apps_smmu 0x10a1 0x400>,
+			 <&apps_smmu 0x10a2 0x400>,
+			 <&apps_smmu 0x10c1 0x400>,
+			 <&apps_smmu 0x10c2 0x400>;
+		qcom,qmp = <&aoss_qmp>;
+		power-domains = <&spinel_npucc 0>, <&rpmhpd RPMHPD_CX>;
+		power-domain-names = "core", "cx";
+		clocks = <&spinel_npucc 40>, <&spinel_npucc 13>,
+			 <&spinel_npucc 4>, <&spinel_npucc 9>,
+			 <&spinel_npucc 3>, <&spinel_npucc 8>,
+			 <&spinel_npucc 32>, <&spinel_npucc 31>,
+			 <&spinel_npucc 33>, <&spinel_npucc 26>,
+			 <&spinel_npucc 29>, <&spinel_npucc 28>,
+			 <&spinel_npucc 27>, <&spinel_npucc 16>,
+			 <&spinel_npucc 25>, <&spinel_npucc 17>,
+			 <&spinel_npucc 19>, <&spinel_npucc 15>,
+			 <&spinel_npucc 38>, <&spinel_npucc 18>,
+			 <&spinel_npucc 6>, <&spinel_npucc 11>,
+			 <&spinel_npucc 39>, <&spinel_npucc 2>,
+			 <&spinel_npucc 7>, <&spinel_npucc 12>,
+			 <&spinel_npucc 1>, <&spinel_npucc 42>,
+			 <&gcc GCC_NPU_CFG_AHB_CLK>;
+		clock-names = "xo_clk", "npu_core_clk", "cal_hm0_clk",
+			      "cal_hm1_clk", "cal_hm0_cdc_clk", "cal_hm1_cdc_clk",
+			      "axi_clk", "ahb_clk", "dma_clk", "llm_clk",
+			      "llm_xo_clk", "llm_temp_clk", "llm_curr_clk",
+			      "dl_llm_clk", "isense_clk", "dpm_clk", "dpm_xo_clk",
+			      "dl_dpm_clk", "rsc_xo_clk", "dpm_temp_clk",
+			      "cal_hm0_dpm_ip_clk", "cal_hm1_dpm_ip_clk",
+			      "s2p_clk", "bwmon_clk", "cal_hm0_perf_cnt_clk",
+			      "cal_hm1_perf_cnt_clk", "bto_core_clk", "dsp_core_clk_src",
+			      "gdsc_ahb";
+		resets = <&spinel_npucc 3>, <&spinel_npucc 5>, <&spinel_npucc 6>;
+		reset-names = "dpm_temp_clk", "llm_curr_clk", "llm_temp_clk";
+		interrupts = <GIC_SPI 364 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 366 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 368 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 365 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "error_irq", "wdg_bite_irq", "ipc_irq", "general_irq";
+		status = "okay";
+	};
+};

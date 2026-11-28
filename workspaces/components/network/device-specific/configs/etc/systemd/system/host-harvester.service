@@ -1,0 +1,21 @@
+[Unit]
+Description=TB371FC host data collection and socket
+Wants=dev-disk-by\x2dpartlabel-persist.device
+After=local-fs.target dev-disk-by\x2dpartlabel-persist.device
+JobTimeoutSec=40s
+
+[Service]
+Type=notify
+NotifyAccess=main
+RuntimeDirectory=host-harvester
+RuntimeDirectoryMode=0700
+StateDirectory=host-harvester
+StateDirectoryMode=0700
+PrivateMounts=yes
+ExecStartPre=/usr/local/bin/host-harvester collect /etc/host-harvester.toml /var/lib/host-harvester /run/host-harvester/work
+ExecStart=/usr/local/libexec/tb371fc-network/serve-harvester
+TimeoutStartSec=25s
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
