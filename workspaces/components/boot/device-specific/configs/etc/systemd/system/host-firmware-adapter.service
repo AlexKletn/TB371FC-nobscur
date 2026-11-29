@@ -1,0 +1,11 @@
+[Unit]
+Description=Serve pending kernel firmware requests from host-harvester
+Requires=host-harvester.service
+After=host-harvester.service
+
+[Service]
+ExecStart=/usr/local/libexec/firmware-adapter --watch /etc/host-harvester-firmware.map /run/host-harvester/socket /sys/class/firmware
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

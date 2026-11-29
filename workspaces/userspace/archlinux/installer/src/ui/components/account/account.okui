@@ -1,0 +1,55 @@
+<app class="setup" on:keydown=wifi_password_keyboard>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <If cond={device_step}><span class="setup-step-label" aria-current="step">{l10n_step_device}</span></If>
+    <Else><span class="setup-step-label" aria-current="step">{l10n_step_account}</span></Else>
+  </div>
+  <div class="setup-indicators"><slot name="network"/><slot name="battery"/></div>
+  <div class="account-layout">
+    <main class="setup-panel readiness-content account-panel">
+      <If cond={device_step}><span class="setup-title">{l10n_account_hostname}</span></If>
+      <Else><span class="setup-title">{l10n_account_title}</span></Else>
+      <div class="readiness-status account-fields">
+        <If cond={device_step}>
+          <div class="setup-status-row account-field">
+            <span class="setup-caption">{l10n_account_hostname}</span>
+            <div class="regional-search-field">
+              <input class="regional-search" aria-label={l10n_account_hostname} value={hostname}
+                on:input=hostname on:focus=osk_show on:blur=osk_hide on:click=osk_show/>
+            </div>
+            <If cond={invalid_hostname}><span class="setup-caption">{l10n_account_hostname_hint}</span></If>
+          </div>
+        </If>
+        <Else>
+          <div class="setup-status-row account-field">
+            <span class="setup-caption">{l10n_account_username}</span>
+            <div class="regional-search-field">
+              <input class="regional-search" aria-label={l10n_account_username} value={username}
+                on:input=username on:focus=osk_show on:blur=osk_hide on:click=osk_show/>
+            </div>
+            <If cond={valid_username}><span class="setup-caption">{l10n_account_admin}</span></If>
+            <Else><span class="setup-caption">{l10n_account_username_hint}</span></Else>
+          </div>
+          <div class="setup-status-row account-field">
+            <span class="setup-caption">{l10n_account_password}</span>
+            <div class="regional-search-field">
+              <input class="regional-search" aria-label={l10n_account_password} value={account_password}
+                on:input=account_password on:focus=osk_show on:blur=osk_hide on:click=osk_show/>
+            </div>
+          </div>
+        </Else>
+      </div>
+      <div class="setup-actions">
+        <button class="setup-secondary" on:click=account_back>{l10n_back}</button>
+        <If cond={device_step}>
+          <button class="setup-primary" disabled={invalid_hostname} on:click=device_next>{l10n_next}</button>
+        </If>
+        <Else>
+          <button class="setup-primary" disabled={invalid_account} on:click=account_next>{l10n_next}</button>
+        </Else>
+      </div>
+    </main>
+    <slot name="keyboard"/>
+  </div>
+  <slot name="wifi-overlay"/>
+</app>

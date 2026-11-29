@@ -1,0 +1,169 @@
+.storage-status { flex: 0 1 auto; }
+
+.storage-map {
+    --storage-other: #798c82;
+    --storage-super: #566c9a;
+    box-sizing: border-box;
+    width: 100%;
+    padding-block: 16px;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: 12px;
+    border-bottom: 1px solid var(--color-divider);
+}
+
+.storage-map-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.storage-map-label { font-size: 18px; font-weight: 600; }
+
+.storage-track {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    height: 28px;
+    flex-shrink: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-key);
+    background-color: var(--storage-other);
+}
+
+.storage-segment { position: absolute; top: 0; height: 100%; }
+.storage-userdata { background-color: var(--color-accent-solid); }
+.storage-super { background-color: var(--storage-super); }
+.storage-other { background-color: var(--storage-other); }
+
+.storage-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+}
+
+.storage-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+}
+
+.storage-key { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.storage-legend-size { color: var(--color-text-secondary); }
+
+.storage-plan { border-bottom: 0; }
+.storage-editor {
+    box-sizing: border-box;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    border: 1px solid var(--color-divider);
+    border-radius: 17px;
+    background-color: var(--color-bg-page);
+}
+
+.storage-plan-track {
+    height: auto;
+    min-height: 62px;
+    padding: 8px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    overflow: visible;
+    border-color: transparent;
+    background-color: var(--color-accent-solid);
+    color: var(--color-on-accent);
+}
+
+.storage-pool-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.storage-pool-size { font-size: 14px; font-weight: 400; white-space: nowrap; }
+
+.setup .storage-plan-tool {
+    box-sizing: border-box;
+    flex-shrink: 0;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-key);
+    font-size: 14px;
+    font-weight: 600;
+    --control-fg: var(--color-accent-pressed);
+    --control-pressed: var(--color-accent-soft);
+}
+
+.storage-plan-tool > *, .storage-remove > * { pointer-events: none; }
+.storage-add-icon { width: 18px; height: 18px; flex-shrink: 0; }
+
+.storage-editor-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+    padding-inline: 4px;
+}
+
+.storage-editor-summary {
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px 7px;
+    font-size: 14px;
+}
+
+.storage-drop-ready { outline: 2px solid var(--color-accent-solid); outline-offset: 3px; }
+.storage-boot-active { color: var(--color-accent-pressed); font-weight: 600; }
+
+.storage-current-details {
+    width: 100%;
+    padding-block: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid var(--color-divider);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+.storage-device { font-size: 14px; font-weight: 600; }
+.setup .storage-remove {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    --control-fg: var(--color-accent-pressed);
+}
+
+.setup .storage-remove:active { background-color: var(--color-neutral-pressed); }
+
+.storage-editor-summary > .storage-legend-size { white-space: nowrap; }
+.storage-editor-footer > .setup-caption { flex-basis: 100%; }
+
+.storage-current-fs { display: flex; gap: 10px; align-items: center; }

@@ -1,0 +1,15 @@
+<div class={overlay_class} role={surface_role} aria-modal={surface_modal} aria-label={l10n_wifi_connect}>
+  <div class="wifi-network-backdrop"/>
+  <main class="wifi-setup wifi-network-panel wifi-attempt">
+    <div class="wifi-attempt-content" role="alert">
+      <img class="wifi-attempt-icon" src="wifi.svg" aria-hidden="true"/>
+      <span class="wifi-title">{l10n_wifi_failed}</span>
+      <span class="wifi-attempt-network">{attempt_network}</span>
+      <span class="wifi-attempt-error">{attempt_error}</span>
+    </div>
+    <div class="wifi-actions">
+      <button class="setup-secondary" on:click=wifi_dismiss_failure>{l10n_wifi_list}</button>
+      <button class="setup-primary" on:click=wifi_retry>{l10n_retry}</button>
+    </div>
+  </main>
+</div>

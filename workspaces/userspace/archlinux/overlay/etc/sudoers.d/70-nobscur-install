@@ -1,0 +1,1 @@
+nobscur-installer ALL=(root) NOPASSWD: /usr/local/libexec/nobscur-install-arch --network *

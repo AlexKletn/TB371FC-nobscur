@@ -1,0 +1,50 @@
+<app class="setup" on:keydown=wifi_password_keyboard on:pointerup=regional_offset_end on:pointercancel=regional_offset_end>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_timezone}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <main class="setup-panel regional-panel">
+    <span class="setup-title">{l10n_timezone}</span>
+    <section class="regional-column" aria-label={l10n_timezone}>
+      <span class="setup-caption">{l10n_chosen} {selected_zone}</span>
+      <div class="regional-offset">
+        <div class="regional-offset-heading">
+          <span>{l10n_timezone_offset}</span>
+          <span class="regional-offset-value">{zone_offset}</span>
+        </div>
+        <slider class="regional-offset-slider" test-id="timezone-offset-slider" min="0" max={zone_offset_max}
+          value={zone_offset_position} disabled={zone_offset_fixed} aria-label={l10n_timezone_offset}
+          aria-valuetext={zone_offset} on:pointerdown=regional_offset_start on:input=regional_zone_offset/>
+        <div class="regional-offset-scale" aria-hidden="true">
+          <For each={zone_offset_marks} as={tick} key={tick.id}>
+            <div class="regional-offset-mark" style={tick.position}>
+              <div class={tick.mark}/>
+              <If cond={tick.major}><span class={tick.label_class}>{tick.label}</span></If>
+            </div>
+          </For>
+        </div>
+      </div>
+      <div class="regional-search-field">
+        <input class="regional-search" aria-label={l10n_timezone_city_search} placeholder={l10n_timezone_city_search} value={zone_query} on:input=regional_zone_search/>
+      </div>
+      <div class="regional-list regional-virtual-list" key="timezone-cities" test-id="timezone-cities">
+        <If cond={zones_empty}><span class="setup-caption">{l10n_no_zones}</span></If>
+        <VirtualFor each={zones} as={row} key={row.id}>
+          <button class={row.class} test-id={row.target} aria-pressed={row.selected} on:click=regional_select>
+            <span class="regional-city-label">{row.label}</span>
+          </button>
+          <Separator extent={6}/>
+        </VirtualFor>
+      </div>
+    </section>
+    <div class="regional-actions">
+      <button class="setup-secondary" on:click=timezone_back>{l10n_back}</button>
+      <button class="setup-primary" on:click=timezone_next>{l10n_next}</button>
+    </div>
+  </main>
+  <slot name="wifi-overlay"/>
+</app>

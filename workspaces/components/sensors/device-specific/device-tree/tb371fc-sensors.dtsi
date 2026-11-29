@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+&slpi {
+	firmware-name = "qcom/sm8250/spinel/slpi.mbn";
+	status = "okay";
+};

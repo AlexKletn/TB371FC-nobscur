@@ -1,4 +1,12 @@
 # Installer packages added to base.txt
 cage
+curl
+fontconfig
 iwd
-linux-firmware-atheros
+noto-fonts
+openssh
+seatd
+sudo
+tar
+vulkan-swrast
+wlr-randr

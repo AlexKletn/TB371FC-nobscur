@@ -1,0 +1,27 @@
+.setup .network-widget {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    box-sizing: border-box;
+    max-width: 50vw;
+    height: var(--indicator-height);
+    min-height: var(--indicator-height);
+    padding: 0 8px;
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-key);
+    font-weight: 600;
+}
+
+.network-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 10px;
+}
+
+.network-widget .setup-icon {
+    width: 12px;
+    height: 12px;
+}

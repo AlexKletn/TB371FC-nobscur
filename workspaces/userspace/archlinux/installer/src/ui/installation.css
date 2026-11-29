@@ -1,0 +1,50 @@
+.install-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 4px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.install-progress-header, .install-stage {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.install-progress-header { justify-content: space-between; flex-wrap: wrap; }
+.install-progress .setup-value { text-align: start; font-weight: 600; }
+.install-progress .setup-caption { overflow-wrap: anywhere; }
+
+.install-stage-track {
+    width: 100%;
+    height: 6px;
+    flex-shrink: 0;
+    border-radius: 3px;
+    background-color: var(--color-divider);
+    overflow: hidden;
+}
+.install-stage-fill { height: 100%; background-color: var(--color-accent-solid); }
+.install-stage-list { display: flex; flex-direction: column; flex-shrink: 0; }
+.install-stage {
+    min-height: 36px;
+    padding: 6px 10px;
+    border-radius: var(--radius-key);
+}
+.install-stage-dot {
+    width: 9px;
+    height: 9px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background-color: var(--color-control-border);
+}
+.install-stage-label { flex: 1 1 0px; min-width: 0; font-size: 15px; }
+.install-stage-state { flex-shrink: 0; font-size: 12px; color: var(--color-text-secondary); }
+.install-stage-done .install-stage-dot, .install-stage-active .install-stage-dot {
+    background-color: var(--color-accent-solid);
+}
+.install-stage-active { background-color: var(--color-accent-soft); font-weight: 600; }
+.install-stage-failed { background-color: #fce8e5; }
+.install-stage-failed .install-stage-dot { background-color: #a12b21; }
+.install-detail { min-height: 24px; font-size: 13px; }

@@ -13,3 +13,5 @@ seamless/drm-msm-seamless-refresh.patch
 0013-power-mm8013-report-charger-pause.patch
 0014-typec-tcpm-configure-pps-power-path.patch
 0015-asoc-qcom-sm8250-configure-primary-tdm.patch
+0016-drm-msm-request-zap-through-firmware-loader.patch
+0017-ath11k-load-board-mac-address.patch

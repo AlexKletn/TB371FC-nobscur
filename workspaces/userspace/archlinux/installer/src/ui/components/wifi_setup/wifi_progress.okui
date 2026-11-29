@@ -1,0 +1,10 @@
+<div class={overlay_class} role={surface_role} aria-modal={surface_modal} aria-label={l10n_wifi_connect}>
+  <div class="wifi-network-backdrop"/>
+  <main class="wifi-setup wifi-network-panel wifi-attempt">
+    <div class="wifi-attempt-content" role="status">
+      <img class="wifi-attempt-icon" src="wifi.svg" aria-hidden="true"/>
+      <span class="wifi-title">{l10n_wifi_connecting}</span>
+      <span class="wifi-attempt-network">{attempt_network}</span>
+    </div>
+  </main>
+</div>

@@ -1,0 +1,21 @@
+[package]
+name = "nobscur-installer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+obscur-kit = { git = "https://github.com/AlexKletn/obscur.kit.git", rev = "20e58547187aee63377eb57dcd385949b0d01ccc", default-features = false, features = ["window-winit", "render-lyon", "text-harfrust", "text-unicode", "font-fontconfig", "resource-decode"] }
+fluent-bundle = "0.16"
+icu_experimental = { version = "0.4", features = ["compiled_data"] }
+icu_locale = "2.1"
+icu_locale_core = "2.1"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo", "tz-fat"] }
+zbus = "5.19.0"
+zeroize = "1.9"
+tempfile = "3"
+
+[profile.release]
+strip = true

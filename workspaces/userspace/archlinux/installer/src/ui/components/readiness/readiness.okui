@@ -1,0 +1,84 @@
+<app class="setup" on:keydown=wifi_password_keyboard>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_review}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <main class="setup-panel readiness-content">
+    <span class="setup-title">{l10n_review}</span>
+    <div class="setup-status readiness-status">
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_battery}</span>
+        <span class="setup-value">{battery}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">USB-C</span>
+        <span class="setup-value">{usb}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">Wi-Fi</span>
+        <span class="setup-value">{wifi}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_manager}</span>
+        <span class="setup-value">{display_manager}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_desktop}</span>
+        <span class="setup-value">{desktops}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_keyboard}</span>
+        <span class="setup-value">{onscreen_keyboard}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_extra_apps}</span>
+        <span class="setup-value">{applications_count}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_timezone}</span>
+        <span class="setup-value">{time_zone}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_primary_locale}</span>
+        <span class="setup-value">{system_locale}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_storage_target}</span>
+        <span class="setup-value">{storage_summary}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_account_username}</span>
+        <span class="setup-value">{username}</span>
+      </div>
+      <div class="setup-status-row">
+        <span class="setup-caption">{l10n_account_hostname}</span>
+        <span class="setup-value">{hostname}</span>
+      </div>
+      <If cond={has_extra_locales}>
+        <div class="setup-status-row">
+          <span class="setup-caption">{l10n_extra_locales}</span>
+          <span class="setup-value">{extra_locales}</span>
+        </div>
+      </If>
+    </div>
+    <span class="setup-caption" role="status">{install_message}</span>
+    <If cond={install_confirmation}>
+      <span class="setup-caption">{l10n_install_confirm}</span>
+      <div class="setup-actions">
+        <button class="setup-secondary" on:click=install_cancel>{l10n_install_cancel}</button>
+        <button class="setup-primary" on:click=install_confirm>{l10n_install_confirm_action}</button>
+      </div>
+    </If>
+    <Else>
+      <div class="setup-actions">
+        <button class="setup-secondary" on:click=go_back>{l10n_back}</button>
+        <button class="setup-primary" on:click=install_review>{l10n_install_start}</button>
+      </div>
+    </Else>
+  </main>
+  <slot name="wifi-overlay"/>
+</app>

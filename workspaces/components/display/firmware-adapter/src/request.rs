@@ -2,7 +2,7 @@
 
 use std::{
     fs::{File, OpenOptions},
-    io::{self, Write},
+    io::{self, Read, Write},
     path::Path,
     thread,
     time::{Duration, Instant},
@@ -11,22 +11,31 @@ use std::{
 use hharvester_storage::StorageReader;
 use host_harvester::SocketReader;
 
-pub(crate) fn load(socket: &Path, key: &str, directory: &Path) -> io::Result<()> {
+use crate::{qcom_mac, routes::Route};
+
+pub(crate) fn deliver(socket: &Path, route: &Route, directory: &Path) -> io::Result<()> {
     let loading = directory.join("loading");
-    let result = stream_firmware(socket, key, directory, &loading);
+    let result = match route {
+        Route::File(key) => receive_firmware(socket, key)
+            .and_then(|mut file| stream(&mut file, directory, &loading)),
+        Route::QcomMac(key) => SocketReader::new(socket)
+            .read_string(key)
+            .and_then(|value| qcom_mac::parse(&value))
+            .and_then(|address| stream(&mut address.as_slice(), directory, &loading)),
+        Route::Reject => return write_state(&loading, b"-1"),
+    };
     if result.is_err() {
         let _ = write_state(&loading, b"-1");
     }
     result
 }
 
-fn stream_firmware(socket: &Path, key: &str, directory: &Path, loading: &Path) -> io::Result<()> {
-    let mut firmware = receive_firmware(socket, key)?;
+fn stream(firmware: &mut impl Read, directory: &Path, loading: &Path) -> io::Result<()> {
     write_state(loading, b"1")?;
     let mut data = OpenOptions::new()
         .write(true)
         .open(directory.join("data"))?;
-    if io::copy(&mut firmware, &mut data)? == 0 {
+    if io::copy(firmware, &mut data)? == 0 {
         return Err(io::Error::other("host-harvester returned empty firmware"));
     }
     drop(data);

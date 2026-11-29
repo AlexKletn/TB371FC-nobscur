@@ -1,0 +1,59 @@
+#!/usr/bin/bash
+
+set -euo pipefail
+export LC_ALL=C
+
+[[ $# -ge 1 ]] || {
+    printf 'Usage: nobscur-rank-mirrors MIRRORLIST [MIRRORLIST...]\n' >&2
+    exit 2
+}
+
+sample=$(mktemp)
+trap 'unlink "$sample"' EXIT
+mirrors=$(awk '
+    /^[[:space:]]*#?[[:space:]]*Server[[:space:]]*=/ {
+        sub(/^[^=]*=[[:space:]]*/, "")
+        if ($0 ~ /^https?:\/\/[^[:space:]]+\/\$arch\/\$repo\/?$/ && !seen[$0]++)
+            print
+    }
+' "$@")
+
+probe() {
+    local url=$1 metrics bytes speed
+    url=${url%/}
+    url=${url//\$arch/aarch64}
+    url=${url//\$repo/core}
+    metrics=$(curl --silent --fail --location --connect-timeout 2 --max-time 5 \
+        --max-filesize 2097152 --proto '=http,https' --proto-redir '=http,https' \
+        --output "$sample" --write-out '%{size_download} %{speed_download}' "$url/core.db") ||
+        return 1
+    read -r bytes speed <<< "$metrics"
+    [[ $bytes =~ ^[0-9]+$ && $speed =~ ^[0-9]+$ && $bytes -ge 16384 && $speed -gt 0 ]] ||
+        return 1
+    bsdtar -tf "$sample" > /dev/null || return 1
+    printf '%s\n' "$speed"
+}
+
+measure() {
+    local server secure speed
+    while IFS= read -r server; do
+        [[ -n $server ]] || continue
+        secure=${server/#http:/https:}
+        if speed=$(probe "$secure"); then
+            server=$secure
+        elif [[ $secure != "$server" ]] && speed=$(probe "$server"); then
+            :
+        else
+            printf 'Mirror unavailable: %s\n' "$server" >&2
+            continue
+        fi
+        printf '%s\t%s\n' "$speed" "$server"
+    done <<< "$mirrors"
+}
+
+ranked=$(measure | sort -k1,1nr -k2,2)
+[[ -n $ranked ]] || exit 1
+while IFS=$'\t' read -r speed server; do
+    printf 'Mirror: %s bytes/s %s\n' "$speed" "$server" >&2
+    printf 'Server = %s\n' "$server"
+done <<< "$ranked"

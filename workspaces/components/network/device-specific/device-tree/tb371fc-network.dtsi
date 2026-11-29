@@ -99,6 +99,7 @@
 &pcieport0 {
 	wifi@0 {
 		compatible = "pci17cb,1101";
+		qcom,mac-address-firmware = "ath11k/QCA6390/hw2.0/tb371fc-mac.bin";
 		reg = <0x10000 0x0 0x0 0x0 0x0>;
 
 		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;

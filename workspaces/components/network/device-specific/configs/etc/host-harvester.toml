@@ -23,6 +23,11 @@ path = "firmware/novatek_ts_tm_fw_6.bin"
 kind = "file"
 
 [[sources.entries]]
+key = "audio.tfa9894.container"
+path = "firmware/tfa98xx_YC.cnt"
+kind = "file"
+
+[[sources.entries]]
 key = "gpu.sqe"
 path = "firmware/a650_sqe.fw"
 kind = "file"
@@ -30,6 +35,26 @@ kind = "file"
 [[sources.entries]]
 key = "gpu.gmu"
 path = "firmware/a650_gmu.bin"
+kind = "file"
+
+[[sources.entries]]
+key = "gpu.zap.mdt"
+path = "firmware/a650_zap.mdt"
+kind = "file"
+
+[[sources.entries]]
+key = "gpu.zap.b00"
+path = "firmware/a650_zap.b00"
+kind = "file"
+
+[[sources.entries]]
+key = "gpu.zap.b01"
+path = "firmware/a650_zap.b01"
+kind = "file"
+
+[[sources.entries]]
+key = "gpu.zap.b02"
+path = "firmware/a650_zap.b02"
 kind = "file"
 
 [[sources]]
@@ -94,6 +119,376 @@ kind = "file"
 [[sources.entries]]
 key = "tz.goodixfp.b07"
 path = "image/goodixfp.b07"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.mdt"
+path = "image/adsp.mdt"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b00"
+path = "image/adsp.b00"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b01"
+path = "image/adsp.b01"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b02"
+path = "image/adsp.b02"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b03"
+path = "image/adsp.b03"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b04"
+path = "image/adsp.b04"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b05"
+path = "image/adsp.b05"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b06"
+path = "image/adsp.b06"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b07"
+path = "image/adsp.b07"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b08"
+path = "image/adsp.b08"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b09"
+path = "image/adsp.b09"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b10"
+path = "image/adsp.b10"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b11"
+path = "image/adsp.b11"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b12"
+path = "image/adsp.b12"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b13"
+path = "image/adsp.b13"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b14"
+path = "image/adsp.b14"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b15"
+path = "image/adsp.b15"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b16"
+path = "image/adsp.b16"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b17"
+path = "image/adsp.b17"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.adsp.b18"
+path = "image/adsp.b18"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.mdt"
+path = "image/cdsp.mdt"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b00"
+path = "image/cdsp.b00"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b01"
+path = "image/cdsp.b01"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b02"
+path = "image/cdsp.b02"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b03"
+path = "image/cdsp.b03"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b04"
+path = "image/cdsp.b04"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b05"
+path = "image/cdsp.b05"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b06"
+path = "image/cdsp.b06"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b08"
+path = "image/cdsp.b08"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b09"
+path = "image/cdsp.b09"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.cdsp.b11"
+path = "image/cdsp.b11"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.mdt"
+path = "image/venus.mdt"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b00"
+path = "image/venus.b00"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b01"
+path = "image/venus.b01"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b02"
+path = "image/venus.b02"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b03"
+path = "image/venus.b03"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b04"
+path = "image/venus.b04"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b05"
+path = "image/venus.b05"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b06"
+path = "image/venus.b06"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b07"
+path = "image/venus.b07"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b08"
+path = "image/venus.b08"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b09"
+path = "image/venus.b09"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b10"
+path = "image/venus.b10"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.venus.b19"
+path = "image/venus.b19"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.mdt"
+path = "image/slpi.mdt"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b00"
+path = "image/slpi.b00"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b01"
+path = "image/slpi.b01"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b02"
+path = "image/slpi.b02"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b03"
+path = "image/slpi.b03"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b04"
+path = "image/slpi.b04"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b05"
+path = "image/slpi.b05"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b06"
+path = "image/slpi.b06"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b07"
+path = "image/slpi.b07"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b08"
+path = "image/slpi.b08"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b09"
+path = "image/slpi.b09"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b10"
+path = "image/slpi.b10"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b11"
+path = "image/slpi.b11"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b12"
+path = "image/slpi.b12"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b13"
+path = "image/slpi.b13"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b14"
+path = "image/slpi.b14"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b15"
+path = "image/slpi.b15"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b16"
+path = "image/slpi.b16"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b17"
+path = "image/slpi.b17"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b18"
+path = "image/slpi.b18"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b19"
+path = "image/slpi.b19"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.slpi.b20"
+path = "image/slpi.b20"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.npu.mdt"
+path = "image/npu.mdt"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.npu.b00"
+path = "image/npu.b00"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.npu.b01"
+path = "image/npu.b01"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.npu.b02"
+path = "image/npu.b02"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.npu.b03"
+path = "image/npu.b03"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.npu.b04"
+path = "image/npu.b04"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.npu.b05"
+path = "image/npu.b05"
+kind = "file"
+
+[[sources.entries]]
+key = "dsp.npu.b06"
+path = "image/npu.b06"
 kind = "file"
 
 [[sources]]

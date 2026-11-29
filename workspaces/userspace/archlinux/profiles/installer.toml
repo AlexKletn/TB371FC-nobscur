@@ -1,4 +1,23 @@
-package_lists = ["base.txt", "installer.txt"]
+package_lists = ["base.txt", "graphics.txt", "installer.txt"]
+overlay = [
+    "etc/fstab",
+    "etc/sudoers.d/70-nobscur-install",
+    "etc/iwd/main.conf",
+    "etc/systemd/system/iwd.service.d/10-nobscur-interface.conf",
+    "etc/ssh/sshd_config.d/10-nobscur-installer.conf",
+    "etc/systemd/system/nobscur-installer-ssh.service",
+    "etc/systemd/system/sshd.service.d/10-nobscur-installer.conf",
+    "usr/local/libexec/nobscur-installer-ssh-password",
+    "usr/local/libexec/nobscur-installer-cage",
+    "usr/local/libexec/nobscur-installer-session",
+    "usr/local/libexec/nobscur-install-arch",
+    "usr/local/libexec/nobscur-rank-mirrors",
+    "usr/local/libexec/nobscur-install-network",
+    "usr/share/nobscur/archlinux-arm-mirrors",
+    "etc/sysusers.d/nobscur-installer.conf",
+    "etc/systemd/system/nobscur-installer.service",
+    "etc/systemd/system/graphical.target.wants/nobscur-installer.service",
+]
 
 [[fragments]]
 component = "display"
@@ -9,8 +28,16 @@ component = "display"
 path = "etc/udev/rules.d/99-spinel-backlight.rules"
 
 [[fragments]]
-component = "display"
-path = "etc/udev/rules.d/80-nt36532-firmware.rules"
+component = "boot"
+path = "etc/systemd/system/host-firmware-adapter.service"
+
+[[fragments]]
+component = "boot"
+path = "etc/systemd/system/multi-user.target.wants/host-firmware-adapter.service"
+
+[[fragments]]
+component = "boot"
+path = "etc/host-harvester-firmware.map"
 
 [[fragments]]
 component = "network"

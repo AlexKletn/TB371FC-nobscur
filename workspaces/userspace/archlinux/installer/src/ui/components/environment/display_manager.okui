@@ -1,0 +1,48 @@
+<app class="setup" on:keydown=wifi_password_keyboard>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_manager}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <main class="environment-panel">
+    <span class="setup-title">{l10n_manager}</span>
+    <span class="setup-caption">{l10n_manager_hint}</span>
+    <div class="environment-scroll" test-id="environment-scroll" on:pointerdown=environment_snap on:pointerup=environment_snap on:wheel=environment_snap key="display-manager-options">
+      <div class="environment-options">
+        <button class={gdm_class} aria-pressed={gdm_selected} on:click=gdm>
+          <div class="environment-preview" aria-hidden="true">
+            <img class="environment-image" src="gdm.jpg"/>
+          </div>
+          <span class="environment-option-label">GDM</span>
+        </button>
+        <button class={sddm_class} aria-pressed={sddm_selected} on:click=sddm>
+          <div class="environment-preview" aria-hidden="true">
+            <img class="environment-image" src="sddm.jpg"/>
+          </div>
+          <span class="environment-option-label">SDDM</span>
+        </button>
+        <button class={nwg_hello_class} aria-pressed={nwg_hello_selected} on:click=nwg_hello>
+          <div class="environment-preview" aria-hidden="true">
+            <img class="environment-image" src="nwg-hello.jpg"/>
+          </div>
+          <span class="environment-option-label">greetd + nwg-hello</span>
+        </button>
+        <button class={hyprlogin_class} aria-pressed={hyprlogin_selected} on:click=hyprlogin>
+          <div class="environment-preview" aria-hidden="true">
+            <img class="environment-image" src="hyprlogin.jpg"/>
+          </div>
+          <span class="environment-option-label">greetd + hyprlogin</span>
+        </button>
+        <div class="environment-scroll-end" aria-hidden="true"/>
+      </div>
+    </div>
+    <div class="environment-actions">
+      <button class="setup-secondary" on:click=display_manager_back>{l10n_back}</button>
+      <button class="setup-primary" on:click=display_manager_next>{l10n_next}</button>
+    </div>
+  </main>
+  <slot name="wifi-overlay"/>
+</app>

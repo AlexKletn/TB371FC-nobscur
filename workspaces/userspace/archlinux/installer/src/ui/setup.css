@@ -1,0 +1,267 @@
+.setup {
+    --neutral-0: #ffffff;
+    --neutral-50: #f6f8f7;
+    --neutral-100: #e8eeeb;
+    --neutral-200: #d8e2dc;
+    --neutral-400: #798c82;
+    --neutral-700: #4c6056;
+    --neutral-950: #172821;
+    --green-100: #bdebd5;
+    --green-700: #17654b;
+    --green-800: #10533d;
+
+    --color-bg-page: var(--neutral-50);
+    --color-bg-surface: var(--neutral-0);
+    --color-text: var(--neutral-950);
+    --color-text-secondary: var(--neutral-700);
+    --color-divider: var(--neutral-200);
+    --color-control-border: var(--neutral-400);
+    --color-accent-soft: var(--green-100);
+    --color-accent-solid: var(--green-700);
+    --color-accent-pressed: var(--green-800);
+    --color-on-accent: var(--neutral-0);
+    --color-neutral-pressed: var(--neutral-100);
+    --color-focus-ring: var(--green-800);
+    --color-backdrop: #17282166;
+    --setup-top: 80px;
+    --setup-bottom: 24px;
+    --indicator-width: 76px;
+    --indicator-height: 28px;
+    --radius-key: 8px;
+    --radius-control: 10px;
+    --radius-surface: 16px;
+    --radius-dialog: 27px;
+    --shadow-surface: 0 0 0 1px #0000000f, 0 1px 2px -1px #0000000f, 0 2px 4px #0000000a;
+    --shadow-dialog: 0 0 0 1px #0000000f, 0 4px 8px -2px #00000014, 0 16px 36px -8px #00000029;
+
+    --control-bg: var(--color-bg-surface);
+    --control-fg: var(--color-text);
+    --control-pressed: var(--color-neutral-pressed);
+
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--color-bg-page);
+    color: var(--color-text);
+    font-family: "Noto Sans";
+}
+
+.setup button,
+.setup button:hover {
+    background-color: var(--control-bg);
+    color: var(--control-fg);
+    border-radius: var(--radius-control);
+}
+
+.setup button:active {
+    background-color: var(--control-pressed);
+    color: var(--control-fg);
+}
+
+.setup button:disabled {
+    background-color: var(--color-neutral-pressed);
+    color: var(--color-text-secondary);
+    border-style: solid;
+    border-color: transparent;
+}
+
+.setup button:focus,
+.setup input:focus {
+    outline: none;
+}
+
+.setup button:focus-visible,
+.setup input:focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+}
+
+.setup .wifi-row:focus-visible {
+    outline-offset: -4px;
+}
+
+.setup-indicators {
+    position: absolute;
+    top: 24px;
+    left: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0 24px;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 16px;
+    pointer-events: none;
+}
+
+.setup-indicators > * { pointer-events: auto; }
+
+.setup-content {
+    width: 520px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 24px;
+}
+
+.setup-panel {
+    --panel-max: 1360px;
+    --panel-half: 680px;
+    position: absolute;
+    top: var(--setup-top);
+    bottom: var(--setup-bottom);
+    left: max(4vw, calc(50vw - var(--panel-half)));
+    width: min(var(--panel-max), 92vw);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.setup-title { color: var(--color-text); font-size: 34px; font-weight: 600; }
+
+.setup-status {
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 8px 20px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-surface);
+    background-color: var(--color-bg-surface);
+    box-shadow: var(--shadow-surface);
+}
+
+.setup-status-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 60px;
+}
+
+.setup-status-row + .setup-status-row { border-top: 1px solid var(--color-divider); }
+.setup-caption { color: var(--color-text-secondary); font-size: 16px; }
+.setup-value { color: var(--color-text); font-size: 17px; }
+.setup-actions { width: 100%; display: flex; align-items: center; justify-content: space-between; }
+
+.setup-primary, .setup-secondary {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 48px;
+    box-sizing: border-box;
+    padding: 0 18px;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.setup-primary {
+    --control-bg: var(--color-accent-solid);
+    --control-fg: var(--color-on-accent);
+    --control-pressed: var(--color-accent-pressed);
+    border: 1px solid transparent;
+}
+
+.setup-secondary { border: 1px solid var(--color-control-border); }
+.welcome-content {
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    gap: 0;
+    text-align: center;
+}
+
+.welcome-spacer,
+.welcome-actions {
+    flex: 1 1 0px;
+    min-height: 0;
+}
+
+.welcome-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.setup-icon {
+    display: block;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+.icon-muted { opacity: 0.55; }
+
+.wifi-actions .setup-primary { gap: 8px; }
+
+.ssh-indicator {
+    position: absolute;
+    top: 24px;
+    left: 24px;
+    width: 188px;
+    min-height: 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    font-size: 13px;
+}
+
+.ssh-address { color: var(--color-text); font-weight: 600; }
+.ssh-password { color: var(--color-text-secondary); }
+
+.setup-step {
+    position: absolute;
+    top: 24px;
+    left: 0;
+    width: 100%;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.setup-step-label {
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+@media (max-width: 700px) {
+    .setup { --setup-top: 106px; }
+    .setup-step { top: 64px; }
+    .setup-panel { gap: 12px; }
+}
+
+.readiness-content { --panel-max: 680px; --panel-half: 340px; }
+
+.readiness-status {
+    overflow-y: auto;
+    min-height: 0;
+    flex: 1 1 0px;
+}
+
+.readiness-status .setup-status-row { flex-shrink: 0; }
+.readiness-status .setup-value { overflow-wrap: anywhere; text-align: right; }
+.readiness-content .setup-actions { flex-shrink: 0; }
+
+.welcome-languages {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    margin-top: 20px;
+}
+
+.welcome-language-options { display: flex; justify-content: center; gap: 8px; }
+
+.welcome-language-selected {
+    --control-bg: var(--color-accent-soft);
+    border-color: var(--color-accent-solid);
+}

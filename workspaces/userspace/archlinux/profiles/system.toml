@@ -1,5 +1,5 @@
-package_lists = ["base.txt"]
-overlay = ["etc/fstab"]
+package_lists = ["base.txt", "graphics.txt", "system.txt"]
+overlay = ["etc/fstab", "etc/iwd/main.conf", "etc/systemd/system/iwd.service.d/10-nobscur-interface.conf"]
 
 [[fragments]]
 component = "display"
@@ -10,8 +10,16 @@ component = "display"
 path = "etc/udev/rules.d/99-spinel-backlight.rules"
 
 [[fragments]]
-component = "display"
-path = "etc/udev/rules.d/80-nt36532-firmware.rules"
+component = "boot"
+path = "etc/systemd/system/host-firmware-adapter.service"
+
+[[fragments]]
+component = "boot"
+path = "etc/systemd/system/multi-user.target.wants/host-firmware-adapter.service"
+
+[[fragments]]
+component = "boot"
+path = "etc/host-harvester-firmware.map"
 
 [[fragments]]
 component = "network"

@@ -1,0 +1,149 @@
+# Sourced by nobscur-install-arch.
+
+package_mounts=()
+local_packages=()
+system_profile=/usr/share/nobscur/system
+
+prepare_network() {
+    local package repo
+    [[ -r $system_profile/packages.txt && -d $system_profile/overlay ]] ||
+        fail 'prepared Nobscur system profile is missing'
+    [[ -s /usr/lib/modules/$kernel_release/modules.dep.bin ]] ||
+        fail 'modules for the running kernel are missing'
+    for package in /usr/local/bin/host-harvester /usr/local/libexec/firmware-adapter; do
+        [[ -x $package ]] || fail "required Nobscur executable is missing: $package"
+    done
+
+    network_state=$(mktemp -d /run/nobscur-network.XXXXXX)
+    config=$network_state/pacman.conf
+    keyring=$network_state/gnupg
+    install -d -m 0700 "$keyring" "$network_state/db"
+
+    stage 'Measure Arch Linux ARM mirrors'
+    "$libexec/nobscur-rank-mirrors" /etc/pacman.d/mirrorlist \
+        /usr/share/nobscur/archlinux-arm-mirrors > "$network_state/mirrorlist" ||
+        fail 'no usable Arch Linux ARM mirror'
+
+    {
+        printf '[options]\nArchitecture = aarch64\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Optional\n'
+        for repo in core extra alarm aur; do
+            printf '\n[%s]\nInclude = %s/mirrorlist\n' "$repo" "$network_state"
+        done
+    } > "$config"
+
+    mapfile -t system_packages < "$system_profile/packages.txt"
+    prepare_local_packages
+    stage 'Resolve packages'
+    pacman --config "$config" --dbpath "$network_state/db" --noconfirm -Sy
+    pacman --config "$config" --dbpath "$network_state/db" --noconfirm -Sp \
+        --print-format '%n' -- "${system_packages[@]}" > "$network_state/packages"
+    pacman-key --gpgdir "$keyring" --init
+    pacman-key --gpgdir "$keyring" --populate archlinuxarm
+}
+
+queue_local_package() {
+    local name=$1 metadata
+    local candidates=("$system_profile/local-packages/$name"-*-aarch64.pkg.tar.zst)
+    [[ ${#candidates[@]} == 1 && -f ${candidates[0]} ]] ||
+        fail "missing bundled package: $name"
+    metadata=$(bsdtar -xOf "${candidates[0]}" .PKGINFO) ||
+        fail "unreadable bundled package: $name"
+    grep -Fxq "pkgname = $name" <<< "$metadata" &&
+        grep -Fxq 'arch = aarch64' <<< "$metadata" ||
+        fail "invalid bundled package: $name"
+    local_packages+=("${candidates[0]}")
+}
+
+prepare_local_packages() {
+    local package
+    for package in "${extra_packages[@]}"; do
+        if [[ $package == obscur-virtual-keyboard ]]; then
+            queue_local_package "$package"
+            system_packages+=(fontconfig libxkbcommon vulkan-icd-loader)
+        else
+            system_packages+=("$package")
+        fi
+    done
+    if [[ -d $system_profile/local-packages ]]; then
+        for package in evntwire feeling-relay nobscur-audio; do
+            queue_local_package "$package"
+        done
+        system_packages+=(alsa-lib alsa-ucm-conf)
+    fi
+}
+
+release_package_mounts() {
+    local index result=0
+    (( ${#package_mounts[@]} )) || return 0
+    if [[ -n ${staging:-} && -f $staging/etc/pacman.d/gnupg/pubring.kbx ]]; then
+        chroot "$staging" /usr/bin/gpgconf --homedir /etc/pacman.d/gnupg --kill all ||
+            result=1
+    fi
+    for (( index=${#package_mounts[@]}-1; index>=0; index-- )); do
+        if umount "${package_mounts[index]}"; then
+            unset 'package_mounts[index]'
+        else
+            result=1
+        fi
+    done
+    return "$result"
+}
+
+cleanup_network() {
+    [[ -n ${network_state:-} ]] || return 0
+    gpgconf --homedir "$keyring" --kill all || true
+    rm -r --one-file-system -- "$network_state"
+}
+
+install_network_system() {
+    local cache=$volume/userspace/.nobscur-package-cache
+    local directory
+    [[ ! -L $cache ]] || fail 'package cache must be a directory on userdata'
+    install -d -m 0700 "$cache"
+    install -d "$staging/var/lib/pacman"
+    cp -a "$network_state/db/sync" "$staging/var/lib/pacman/"
+    chmod 0755 "$staging"
+
+    for directory in dev proc sys; do
+        install -d "$staging/$directory"
+        mount --bind "/$directory" "$staging/$directory"
+        package_mounts+=("$staging/$directory")
+    done
+
+    stage 'Download and install Arch Linux ARM packages'
+    pacman --config "$config" --root "$staging" --gpgdir "$keyring" \
+        --cachedir "$cache" --noconfirm -S --needed -- "${system_packages[@]}"
+    if (( ${#local_packages[@]} )); then
+        pacman --config "$config" --root "$staging" --gpgdir "$keyring" \
+            --noconfirm -U --needed -- "${local_packages[@]}"
+    fi
+    chroot "$staging" /usr/bin/pacman-key --init
+    chroot "$staging" /usr/bin/pacman-key --populate archlinuxarm
+    release_package_mounts || fail 'cannot release package installation mounts'
+
+    stage 'Install Nobscur configuration and modules'
+    cp -a --no-preserve=ownership "$system_profile/overlay/." "$staging/"
+    install -D -m 0755 /usr/local/bin/host-harvester "$staging/usr/local/bin/host-harvester"
+    install -D -m 0755 /usr/local/libexec/firmware-adapter "$staging/usr/local/libexec/firmware-adapter"
+    install -d "$staging/usr/lib/modules"
+    cp -a "/usr/lib/modules/$kernel_release" "$staging/usr/lib/modules/"
+    install -m 0644 "$network_state/mirrorlist" "$staging/etc/pacman.d/mirrorlist"
+    if [[ -d /var/lib/iwd ]]; then
+        install -d -m 0700 "$staging/var/lib/iwd"
+        cp -a /var/lib/iwd/. "$staging/var/lib/iwd/"
+    fi
+    ln -sfn /run/systemd/resolve/stub-resolv.conf "$staging/etc/resolv.conf"
+    systemctl --root="$staging" enable iwd.service systemd-resolved.service
+    if [[ -d $system_profile/local-packages ]]; then
+        systemctl --root="$staging" enable evntwire.service feeling-relay.service
+    fi
+    if [[ -n $display_manager ]]; then
+        if [[ $display_manager == sddm ]]; then
+            install -d "$staging/etc/sddm.conf.d"
+            printf '[General]\nDisplayServer=wayland\n[Wayland]\nCompositorCommand=kwin_wayland --no-lockscreen\n' \
+                > "$staging/etc/sddm.conf.d/10-nobscur.conf"
+        fi
+        systemctl --root="$staging" enable "$display_manager.service"
+        systemctl --root="$staging" set-default graphical.target
+    fi
+}

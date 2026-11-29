@@ -83,6 +83,9 @@ pub struct UserspaceArgs {
     /// Prepared rootfs to check for required component executables.
     #[arg(long)]
     pub rootfs: Option<PathBuf>,
+    /// Directory containing the local AArch64 packages to embed in an installer.
+    #[arg(long)]
+    pub local_packages: Option<PathBuf>,
     /// Directory name inside roms/build/. Defaults to archlinux-<profile>.
     #[arg(long)]
     pub output: Option<PathBuf>,

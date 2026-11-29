@@ -1,0 +1,11 @@
+<app class="setup" on:keydown=wifi_password_keyboard>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_wifi}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <slot name="wifi-overlay"/>
+</app>

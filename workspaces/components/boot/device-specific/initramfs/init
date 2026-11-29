@@ -46,20 +46,124 @@ start_splash() {
     done
 }
 
+mount_ram_installer() {
+    source_root=/installer-source
+    "$busybox" mkdir -p "$source_root" ||
+        fail 'cannot create installer source mount point'
+    "$busybox" mount -t f2fs -o ro,norecovery "$root_device" "$source_root" ||
+        fail 'cannot mount installer source read-only'
+
+    if ! copy_ram_installer; then
+        "$busybox" umount "$source_root"
+        fail 'cannot prepare the RAM installer'
+    fi
+    "$busybox" umount "$source_root" ||
+        fail 'cannot detach installer source'
+    printf '<6>tb371fc-init: installer root is in RAM; source detached\n' > /dev/kmsg
+}
+
+copy_ram_installer() (
+    set -o pipefail
+    [ -f "$source_root/etc/systemd/system/nobscur-installer.service" ] || return 1
+    loader=$source_root/usr/lib/ld-linux-aarch64.so.1
+    archive=$source_root/usr/bin/tar
+    "$busybox" mount -t tmpfs -o mode=0755,size=60% tmpfs "$newroot" || return 1
+    "$loader" --library-path "$source_root/usr/lib" "$archive" \
+        --one-file-system --numeric-owner --xattrs --xattrs-include='*' --acls \
+        -C "$source_root" -cpf - . |
+        "$loader" --library-path "$source_root/usr/lib" "$archive" \
+            --numeric-owner --xattrs --xattrs-include='*' --acls -C "$newroot" -xpf - ||
+        return 1
+    # The disk image's fstab identifies the source partition as its root.
+    "$busybox" awk '$2 != "/"' "$newroot/etc/fstab" > "$newroot/etc/fstab.ram" &&
+        "$busybox" mv "$newroot/etc/fstab.ram" "$newroot/etc/fstab" ||
+        return 1
+    [ -f "$newroot/usr/lib/modules/$("$busybox" uname -r)/modules.dep.bin" ]
+)
+
+mount_installed_arch() {
+    system_volume=/system-volume
+    "$busybox" mkdir -p "$system_volume" || fail 'cannot create system mount point'
+    "$busybox" mount -t f2fs -o rw "$root_device" "$system_volume" ||
+        fail 'cannot mount installed system volume'
+    arch_root=$system_volume/userspace/archlinux
+    [ -f "$arch_root/etc/nobscur-installed" ] || fail 'Arch installation is incomplete'
+    "$busybox" mount -o bind "$arch_root" "$newroot" ||
+        fail 'cannot mount installed Arch root'
+}
+
+has_installed_arch() {
+    probe_root=/installed-probe
+    "$busybox" mkdir -p "$probe_root" ||
+        fail 'cannot create installed system probe mount point'
+    "$busybox" mount -t f2fs -o ro,norecovery "$root_device" "$probe_root" ||
+        fail 'cannot check for an installed system'
+    installed=no
+    [ ! -f "$probe_root/userspace/archlinux/etc/nobscur-installed" ] || installed=yes
+    "$busybox" umount "$probe_root" || fail 'cannot detach installed system probe'
+    [ "$installed" = yes ]
+}
+
+configure_upstream_sqe() {
+    profile=$newroot/etc/host-harvester.toml
+    generated=$boot_state/host-harvester-sqe.toml
+    # Adreno reuses the first successful lookup method for its other firmware.
+    "$busybox" awk '
+        function flush() {
+            if (!skip) printf "%s", entry
+            entry = ""
+            skip = 0
+        }
+        /^[[:space:]]*\[/ {
+            flush()
+            in_entry = ($0 ~ /^[[:space:]]*\[\[sources\.entries\]\]/)
+        }
+        in_entry {
+            entry = entry $0 "\n"
+            if ($0 ~ /^[[:space:]]*key[[:space:]]*=[[:space:]]*"gpu\.sqe"/) skip = 1
+            next
+        }
+        { print }
+        END { flush() }
+    ' "$profile" > "$generated" &&
+        printf '\n[[sources]]\npath = "%s"\n\n[[sources.entries]]\nkey = "gpu.sqe"\npath = "a650_sqe.fw"\nkind = "file"\n' \
+            "$upstream_firmware/qcom" >> "$generated" &&
+        "$busybox" mount -o bind "$generated" "$profile" ||
+        fail 'cannot configure upstream SQE for host-harvester'
+}
+
 "$busybox" mkdir -p /dev /proc /sys /run "$newroot" || exit 1
 "$busybox" mount -t devtmpfs devtmpfs /dev || exit 1
 "$busybox" mount -t proc proc /proc || fail 'cannot mount /proc'
 "$busybox" mount -t sysfs sysfs /sys || fail 'cannot mount /sys'
 "$busybox" mount -t tmpfs tmpfs /run || fail 'cannot mount /run'
 
-/bin/initium /etc/initium/boot.toml >/dev/kmsg 2>&1 || fail 'Initium boot flow failed'
+upstream_sqe=/etc/initium/linux-firmware/qcom/a650_sqe.fw
+if [ -f "$upstream_sqe" ]; then
+    upstream_firmware=$boot_state/linux-firmware
+    "$busybox" mkdir -p "$upstream_firmware/qcom" &&
+        "$busybox" cp "$upstream_sqe" "$upstream_firmware/qcom/a650_sqe.fw" ||
+        fail 'cannot configure upstream linux-firmware'
+fi
+
+boot_result=0
+/bin/initium /etc/initium/boot.toml >/dev/kmsg 2>&1 || boot_result=$?
+if [ -f /etc/initium/usb-boot-diagnostics ]; then
+    "$busybox" sh /etc/initium/usb-boot-diagnostics </dev/null >/dev/null 2>&1 &
+fi
+[ "$boot_result" -eq 0 ] || fail 'Initium boot flow failed'
 
 root_label=
 root_filesystem=btrfs
+ram_installer=no
+arch_installed=no
 for argument in $("$busybox" cat /proc/cmdline); do
     case "$argument" in
         root=LABEL=*) root_label=${argument#root=LABEL=} ;;
         rootfstype=*) root_filesystem=${argument#rootfstype=} ;;
+        nobscur.installer=ram) ram_installer=yes ;;
+        nobscur.installer=auto) ram_installer=auto ;;
+        nobscur.root=archlinux) arch_installed=yes ;;
     esac
 done
 case "$root_filesystem" in
@@ -75,10 +179,33 @@ while ! root_device=$("$busybox" findfs "LABEL=$root_label" 2>/dev/null); do
     "$busybox" sleep 1
 done
 [ -b "$root_device" ] || fail "root device is not a block device: $root_device"
-"$busybox" ln -s "$root_device" /dev/root || fail 'cannot create /dev/root'
 
-/bin/initium "/etc/initium/root-$root_filesystem.toml" >/dev/kmsg 2>&1 ||
-    fail "cannot mount $root_filesystem system root"
+if [ "$ram_installer" = auto ]; then
+    [ "$arch_installed" = no ] || fail 'select either automatic installer or installed Arch'
+    [ "$root_filesystem" = f2fs ] || fail 'automatic installer requires F2FS'
+    if has_installed_arch; then
+        ram_installer=no
+        arch_installed=yes
+    else
+        ram_installer=yes
+    fi
+fi
+
+if [ "$ram_installer" = yes ]; then
+    [ "$arch_installed" = no ] || fail 'select either RAM installer or installed Arch'
+    [ "$root_filesystem" = f2fs ] || fail 'RAM installer requires an F2FS source'
+    mount_ram_installer >/dev/kmsg 2>&1
+    "$busybox" mkdir -p "$boot_state" || fail 'cannot create installer boot state directory'
+    printf '%s\n' "$root_device" > "$boot_state/installer-source" ||
+        fail 'cannot record RAM installer source'
+elif [ "$arch_installed" = yes ]; then
+    [ "$root_filesystem" = f2fs ] || fail 'installed Arch requires F2FS userdata'
+    mount_installed_arch
+else
+    "$busybox" ln -s "$root_device" /dev/root || fail 'cannot create /dev/root'
+    /bin/initium "/etc/initium/root-$root_filesystem.toml" >/dev/kmsg 2>&1 ||
+        fail "cannot mount $root_filesystem system root"
+fi
 [ -x "$newroot/usr/lib/systemd/systemd" ] || fail 'systemd is missing from the system root'
 
 for filesystem in proc sys run dev; do
@@ -91,6 +218,9 @@ for filesystem in proc sys run dev; do
 done
 
 if [ -f "$newroot/etc/host-harvester.toml" ]; then
+    if [ -n "${upstream_firmware:-}" ]; then
+        configure_upstream_sqe
+    fi
     /bin/initium /etc/initium/harvest.toml >/dev/kmsg 2>&1 ||
         fail 'host-harvester early flow failed'
 fi
@@ -114,6 +244,18 @@ fi
 if [ -f "$newroot/etc/host-harvester.toml" ]; then
     "$busybox" sh /etc/initium/host-harvester-early stop ||
         fail 'cannot stop early host-harvester'
+fi
+
+if [ "$ram_installer" = yes ] || [ "$arch_installed" = yes ]; then
+    "$busybox" mount -o remount,rw "$newroot" ||
+        fail 'cannot make system root writable'
+fi
+
+if [ -f /etc/initium/nobscur-boot-diag.service ]; then
+    "$busybox" mkdir -p /run/systemd/system/multi-user.target.wants &&
+        "$busybox" cp /etc/initium/nobscur-boot-diag.service /run/systemd/system/ &&
+        "$busybox" ln -sf ../nobscur-boot-diag.service /run/systemd/system/multi-user.target.wants/ ||
+        fail 'cannot enable USB boot diagnostics'
 fi
 
 exec "$busybox" switch_root "$newroot" /usr/lib/systemd/systemd

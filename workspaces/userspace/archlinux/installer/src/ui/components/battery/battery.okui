@@ -1,0 +1,7 @@
+<div class="battery-widget">
+  <div class="battery-indicator" aria-label={l10n_battery_charge}>
+    <div class="battery-fill" style={fill_style}/>
+    <span class="battery-percent">{percentage}</span>
+  </div>
+  <span class="battery-current" aria-label={l10n_battery_current}>{current}</span>
+</div>

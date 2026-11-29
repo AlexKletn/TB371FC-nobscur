@@ -1,0 +1,4 @@
+<button class="network-widget" on:click=wifi_open aria-label={network_label}>
+  <img class={network_icon} src="wifi.svg" aria-hidden="true"/>
+  <span class="network-name">{network_name}</span>
+</button>

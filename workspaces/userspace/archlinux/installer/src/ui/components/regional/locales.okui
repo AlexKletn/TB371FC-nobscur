@@ -1,0 +1,65 @@
+<app class="setup" on:keydown=wifi_password_keyboard on:pointermove=locale_drag_move on:pointerup=locale_drag_end on:pointercancel=locale_drag_end>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_locales}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <main class="setup-panel regional-panel">
+    <span class="setup-title">{l10n_locales}</span>
+    <div class="locale-columns">
+      <section class="regional-column" aria-label={l10n_locale_selected}>
+        <span class="locale-list-heading">{l10n_locale_selected}</span>
+        <span class="setup-caption">{l10n_locale_sort_hint}</span>
+        <div class="regional-list locale-selected-list">
+          <For each={selected_locales} as={row} key={row.id}>
+            <div class="locale-row-shell" test-id={row.sort_id}>
+              <div class={row.row_class} style={row.row_style}>
+                <button class="locale-grip" aria-label={row.grip_label} on:pointerdown=locale_drag_start>
+                  <img class="locale-action-icon" src="lucide/grip-vertical.svg" aria-hidden="true"/>
+                </button>
+                <div class="locale-label">
+                  <span class="regional-locale-name">{row.label}</span>
+                  <span class="regional-locale-code">{row.id}</span>
+                  <If cond={row.selected}><span class="locale-primary">{l10n_primary_locale}</span></If>
+                </div>
+                <If cond={row.required}><span class="locale-required">{l10n_extra_required}</span></If>
+                <Else>
+                  <button class="locale-remove" test-id={row.target} aria-label={row.action_label} on:click=regional_select>
+                    <img class="locale-action-icon" src="lucide/x.svg" aria-hidden="true"/>
+                  </button>
+                </Else>
+              </div>
+            </div>
+          </For>
+        </div>
+      </section>
+      <section class="regional-column" aria-label={l10n_locale_available}>
+        <span class="locale-list-heading">{l10n_locale_available}</span>
+        <div class="regional-search-field">
+          <input class="regional-search" aria-label={l10n_locale_search} placeholder={l10n_locale_search_hint} value={locale_query} on:input=regional_locale_search/>
+        </div>
+        <div class="regional-list regional-virtual-list" test-id="regional-locales">
+          <If cond={locales_empty}><span class="setup-caption">{l10n_no_locales}</span></If>
+          <VirtualFor each={locales} as={row} key={row.id}>
+            <button class="regional-option locale-available-row" aria-label={row.action_label} test-id={row.target} on:click=regional_select>
+              <div class="locale-label">
+                <span class="regional-locale-name">{row.label}</span>
+                <span class="regional-locale-code">{row.id}</span>
+              </div>
+              <img class="locale-add-icon" src="lucide/circle-plus.svg" aria-hidden="true"/>
+            </button>
+            <Separator extent={6}/>
+          </VirtualFor>
+        </div>
+      </section>
+    </div>
+    <div class="regional-actions">
+      <button class="setup-secondary" on:click=locales_back>{l10n_back}</button>
+      <button class="setup-primary" on:click=locales_next>{l10n_next}</button>
+    </div>
+  </main>
+  <slot name="wifi-overlay"/>
+</app>

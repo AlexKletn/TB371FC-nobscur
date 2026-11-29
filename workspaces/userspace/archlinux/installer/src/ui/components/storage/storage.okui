@@ -1,0 +1,115 @@
+<app class="setup" on:keydown=wifi_password_keyboard on:pointermove=storage_drag_move on:pointerup=storage_drag_end on:pointercancel=storage_drag_end>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_storage}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <main class="setup-panel readiness-content">
+    <span class="setup-title">{l10n_storage_title}</span>
+    <div class="setup-status readiness-status storage-status">
+      <If cond={has_disk_map}>
+        <section class="storage-map" aria-label={l10n_storage_map}>
+          <div class="storage-map-heading">
+            <span class="storage-map-label">{l10n_storage_map}</span>
+            <span class="setup-caption">{disk_title}</span>
+          </div>
+          <div class="storage-track" aria-hidden="true">
+            <If cond={has_super}>
+              <div class="storage-segment storage-super" style={super_style}/>
+            </If>
+            <div class="storage-segment storage-userdata" style={userdata_style} test-id="storage-current-userdata"/>
+          </div>
+          <div class="storage-legend">
+            <div class="storage-legend-item">
+              <div class="storage-key storage-userdata" aria-hidden="true"/>
+              <span>userdata</span><span class="storage-legend-size">{partition_size}</span>
+            </div>
+            <If cond={has_super}>
+              <div class="storage-legend-item">
+                <div class="storage-key storage-super" aria-hidden="true"/>
+                <span>super</span><span class="storage-legend-size">{super_size}</span>
+              </div>
+            </If>
+            <div class="storage-legend-item">
+              <div class="storage-key storage-other" aria-hidden="true"/>
+              <span>{l10n_storage_other}</span><span class="storage-legend-size">{other_size}</span>
+            </div>
+          </div>
+        </section>
+      </If>
+      <If cond={has_boot_slots}>
+        <section class="storage-map" aria-label={l10n_storage_boot_slots}>
+          <span class="storage-map-label">{l10n_storage_boot_slots}</span>
+          <div class="storage-legend">
+            <For each={boot_slots} as={slot} key={slot.id}>
+              <div class="storage-legend-item">
+                <span>{slot.id}</span><span class="storage-legend-size">{slot.size}</span>
+                <If cond={slot.active}><span class="storage-boot-active">{l10n_storage_boot_active}</span></If>
+              </div>
+            </For>
+          </div>
+        </section>
+      </If>
+      <If cond={target_found}>
+        <div class="storage-current-details">
+          <span class="storage-device">{target_device}</span>
+          <If cond={has_root_size}>
+            <div class="storage-current-fs">
+              <span class="setup-caption">{l10n_storage_current_size}</span>
+              <span class="setup-caption">{current_size}</span>
+            </div>
+          </If>
+        </div>
+        <section class="storage-map storage-plan" aria-label={l10n_storage_plan}>
+          <div class="storage-map-heading">
+            <span class="storage-map-label">{l10n_storage_plan}</span>
+            <span class="setup-caption">userdata</span>
+          </div>
+          <div class="storage-editor">
+            <div class={plan_track_class} test-id="storage-plan-track">
+              <div class="storage-pool-label">
+                <span>{l10n_storage_shared_pool}</span>
+                <span class="storage-pool-size">{partition_size}</span>
+              </div>
+              <If cond={plan_android}>
+                <button class="storage-remove" aria-label={l10n_storage_remove_android} on:click=storage_remove_android>
+                  <img class="storage-add-icon" src="lucide/x.svg" aria-hidden="true"/>
+                </button>
+              </If>
+              <Else>
+                <button class="storage-plan-tool" style={drag_android_style} on:pointerdown=storage_drag_android on:click=storage_add_android>
+                  <img class="storage-add-icon" src="lucide/circle-plus.svg" aria-hidden="true"/>
+                  <span>{l10n_storage_add_android}</span>
+                </button>
+              </Else>
+            </div>
+            <div class="storage-editor-footer">
+              <div class="storage-editor-summary">
+                <span>Arch Linux</span>
+                <span class="storage-legend-size">{arch_root}</span>
+              </div>
+              <If cond={plan_android}>
+                <div class="storage-editor-summary">
+                  <span>Android</span>
+                  <span class="storage-legend-size">{android_root}</span>
+                </div>
+                <span class="setup-caption">{l10n_storage_shared_growth}</span>
+              </If>
+            </div>
+          </div>
+        </section>
+      </If>
+      <If cond={target_missing}>
+        <div class="setup-status-row"><span class="setup-value">{l10n_storage_missing}</span></div>
+      </If>
+    </div>
+    <div class="setup-actions">
+      <button class="setup-secondary" on:click=storage_back>{l10n_back}</button>
+      <button class="setup-primary" disabled={target_missing} on:click=storage_next>{l10n_next}</button>
+    </div>
+  </main>
+  <slot name="wifi-overlay"/>
+</app>

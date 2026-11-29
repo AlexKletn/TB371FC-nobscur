@@ -25,9 +25,36 @@ Install the ARM64 binary from [firmware-adapter](../firmware-adapter/) at
 The harvester profile must define `touch.firmware` using the matching file on
 the tablet's source partition. Configure that source before deploying.
 
-The board kernel enables the Linux firmware sysfs fallback. When NT36532
-requests the default firmware, the [udev rule](configs/etc/udev/rules.d/80-nt36532-firmware.rules)
-starts the adapter. It receives a read-only FD from host-harvester and streams
+The board kernel enables the Linux firmware sysfs fallback. The adapter runs
+from initramfs and then from [host-firmware-adapter.service](../../boot/device-specific/configs/etc/systemd/system/host-firmware-adapter.service).
+When NT36532 requests firmware, the adapter receives a read-only FD from host-harvester and streams
 its contents to the pending kernel request. Keep the firmware payload out of
 both initramfs and the Arch image. For another firmware variant, update the
-request name in the rule and select the corresponding source in the profile.
+[request map](../../boot/device-specific/configs/etc/host-harvester-firmware.map)
+and select the corresponding source in the profile.
+
+### Adreno 650
+
+The stock SQE on the test TB371FC is version `0x93`. MSM requires version
+`0x95` or newer. The verified linux-firmware SQE `0x112` has SHA-256
+`c863ceac3a823af215205d7803776bfdc68098c2c2a5d2fd05b4aa77cd336b4b`.
+[File in linux-firmware](https://gitlab.com/kernel-firmware/linux-firmware/-/blob/main/qcom/a650_sqe.fw)
+
+For a device with older SQE, provision this file on the tablet at
+`/var/lib/host-harvester-inputs/a650-sqe-0112/a650_sqe.fw` and move the
+`gpu.sqe` entry from `vendor_a` to this profile source. GMU and the
+signed ZAP continue to come from `vendor_a`.
+
+```toml
+[[sources]]
+path = "/var/lib/host-harvester-inputs/a650-sqe-0112"
+
+[[sources.entries]]
+key = "gpu.sqe"
+path = "a650_sqe.fw"
+kind = "file"
+```
+
+If the store already exists, collect with the updated profile into a new
+store. After collection, stop the serving services, back up the old store,
+put the new store in its place, and reboot.

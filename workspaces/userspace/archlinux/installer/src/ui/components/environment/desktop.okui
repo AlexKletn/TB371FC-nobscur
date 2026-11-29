@@ -1,0 +1,54 @@
+<app class="setup" on:keydown=wifi_password_keyboard>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_desktop}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <main class="environment-panel">
+    <span class="setup-title">{l10n_desktop_title}</span>
+    <span class="setup-caption">{l10n_desktop_hint}</span>
+    <div class="environment-scroll" test-id="environment-scroll" on:pointerdown=environment_snap on:pointerup=environment_snap on:wheel=environment_snap key="desktop-options">
+      <div class="environment-options">
+        <button class={gnome_class} aria-pressed={gnome_selected} on:click=gnome>
+          <div class="environment-preview" aria-hidden="true">
+            <img class="environment-image" src="gnome.jpg"/>
+          </div>
+          <span class="environment-option-label">GNOME</span>
+        </button>
+        <button class={plasma_class} aria-pressed={plasma_selected} on:click=plasma>
+          <div class="environment-preview" aria-hidden="true">
+            <img class="environment-image" src="plasma.jpg"/>
+          </div>
+          <span class="environment-option-label">KDE Plasma</span>
+        </button>
+        <button class={plasma_mobile_class} aria-pressed={plasma_mobile_selected} on:click=plasma_mobile>
+          <div class="environment-preview" aria-hidden="true">
+            <img class="environment-image" src="plasma-mobile.jpg"/>
+          </div>
+          <span class="environment-option-label">Plasma Mobile</span>
+        </button>
+        <button class={phosh_class} aria-pressed={phosh_selected} on:click=phosh>
+          <div class="environment-preview" aria-hidden="true">
+            <img class="environment-image" src="phosh.jpg"/>
+          </div>
+          <span class="environment-option-label">Phosh</span>
+        </button>
+        <button class={hyprland_class} aria-pressed={hyprland_selected} on:click=hyprland>
+          <div class="environment-preview" aria-hidden="true">
+            <img class="environment-image" src="hyprland.jpg"/>
+          </div>
+          <span class="environment-option-label">Hyprland</span>
+        </button>
+        <div class="environment-scroll-end" aria-hidden="true"/>
+      </div>
+    </div>
+    <div class="environment-actions">
+      <button class="setup-secondary" on:click=desktop_back>{l10n_back}</button>
+      <button class="setup-primary" on:click=desktop_next disabled={incomplete}>{l10n_next}</button>
+    </div>
+  </main>
+  <slot name="wifi-overlay"/>
+</app>

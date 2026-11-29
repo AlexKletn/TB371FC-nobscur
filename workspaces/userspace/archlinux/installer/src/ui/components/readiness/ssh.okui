@@ -1,0 +1,4 @@
+<div class="ssh-indicator">
+  <span class="ssh-address">{ssh_address}</span>
+  <span class="ssh-password">{ssh_password}</span>
+</div>

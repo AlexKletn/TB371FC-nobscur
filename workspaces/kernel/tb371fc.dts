@@ -346,4 +346,5 @@
 #include "nobscur/display/tb371fc-display.dtsi"
 #include "nobscur/network/tb371fc-network.dtsi"
 #include "nobscur/power-manager/tb371fc-power.dtsi"
+#include "nobscur/sensors/tb371fc-sensors.dtsi"
 #include "nobscur/usb/tb371fc-usb.dtsi"

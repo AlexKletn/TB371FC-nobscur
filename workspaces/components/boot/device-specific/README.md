@@ -47,3 +47,20 @@ Copy these files to the root of the initramfs with their original names.
 Install the local BGRA captions in `assets/shutdown/` to
 `/usr/share/initium/shutdown/` in the installed system. The TB371FC
 profile supplies their dimensions and the outro parameters.
+
+## RAM installer
+
+Set `rootfstype=f2fs nobscur.installer=ram` in the kernel command line of
+the installer boot image. With the existing TB371FC packaging, set it in
+the DTB's `/chosen/bootargs`. Use `root=LABEL=...` to select the source
+volume, which defaults to `tb371fc-root`.
+
+Initium mounts the source read-only, copies the root into tmpfs with a
+60% RAM limit, verifies the module index for the running kernel, and
+unmounts the source before launching systemd. The installer services,
+tools, and kernel modules then run from this copy. The original device
+path is available at `/run/nobscur-boot/installer-source`.
+
+If `userdata` contains the installer source, formatting it removes the
+on-disk installer. To boot the installer again, restore the image or
+provide it on another device.

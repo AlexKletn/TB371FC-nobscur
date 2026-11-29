@@ -1,0 +1,112 @@
+.environment-panel {
+    --environment-inset: 4vw;
+    --preview-height: 60vh;
+    --preview-width: 106.6667vh;
+    --preview-half: 53.33335vh;
+    position: absolute;
+    top: var(--setup-top);
+    bottom: var(--setup-bottom);
+    left: 0;
+    width: 100vw;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.environment-panel > .setup-title,
+.environment-panel > .setup-caption,
+.environment-actions {
+    margin-inline: var(--environment-inset);
+    width: 92vw;
+}
+
+.environment-scroll {
+    width: 100vw;
+    height: calc(var(--preview-height) + 58px);
+    flex-shrink: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+.environment-options {
+    width: max-content;
+    height: calc(var(--preview-height) + 48px);
+    box-sizing: border-box;
+    padding-inline-start: max(12px, calc(50vw - var(--preview-half) - 8px));
+    display: flex;
+    gap: 12px;
+}
+
+.environment-scroll-end {
+    width: max(0px, calc(50vw - var(--preview-half) - 20px));
+    flex-shrink: 0;
+    pointer-events: none;
+}
+
+.environment-option {
+    width: min(calc(var(--preview-width) + 16px), calc(100vw - 24px));
+    flex-shrink: 0;
+    box-sizing: border-box;
+    padding: 10px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+    border: 2px solid var(--color-divider);
+}
+
+.environment-preview {
+    width: min(var(--preview-width), calc(100vw - 40px));
+    height: var(--preview-height);
+    flex-shrink: 0;
+    display: flex;
+    overflow: hidden;
+    border-radius: var(--radius-key);
+    background-color: var(--color-bg-page);
+    pointer-events: none;
+}
+
+.environment-image {
+    width: min(var(--preview-width), calc(100vw - 40px));
+    height: var(--preview-height);
+    object-fit: contain;
+    pointer-events: none;
+}
+
+.environment-option-label {
+    padding: 6px 4px;
+    font-size: 15px;
+    pointer-events: none;
+}
+
+.environment-selected {
+    --control-bg: var(--color-accent-soft);
+    border-color: var(--color-accent-solid);
+    font-weight: 600;
+}
+
+.environment-actions {
+    margin-top: auto;
+    flex-shrink: 0;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+
+@media (max-height: 660px) {
+    .environment-panel {
+        --preview-height: 46vh;
+        --preview-width: 81.7778vh;
+        --preview-half: 40.8889vh;
+    }
+}
+
+@media (max-height: 560px) {
+    .environment-panel {
+        --preview-height: 40vh;
+        --preview-width: 71.1111vh;
+        --preview-half: 35.55555vh;
+    }
+}

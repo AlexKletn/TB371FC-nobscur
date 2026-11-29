@@ -1,0 +1,101 @@
+#!/usr/bin/bash
+set -euo pipefail
+export LC_ALL=C
+
+if [[ $# != 5 || ! $1 =~ ^[[:alnum:]][[:alnum:]._-]*$ ]]; then
+    printf 'Usage: package-local-arm64 OUTPUT_NAME KEYBOARD EVNTWIRE FEELING_RELAY AUDIO_SERVICE\n' >&2
+    exit 2
+fi
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+components=$repo/workspaces/components
+output=$repo/roms/build/$1
+keyboard=$(realpath -e "$2")
+evntwire=$(realpath -e "$3")
+relay=$(realpath -e "$4")
+audio=$(realpath -e "$5")
+for binary in "$keyboard" "$evntwire" "$relay" "$audio"; do
+    header=$(readelf -h -- "$binary")
+    if [[ ! -x $binary || $header != *AArch64* ]]; then
+        printf 'Expected an AArch64 executable: %s\n' "$binary" >&2
+        exit 1
+    fi
+done
+
+[ ! -e "$output" ] || exit 1
+stage=$(mktemp -d "$repo/roms/build/local-arm64.XXXXXX")
+trap 'find "$stage" -depth -delete' EXIT
+mkdir "$stage/packages"
+
+package() {
+    local name=$1 dependency
+    shift
+    local root=$stage/$name
+    local paths=(.PKGINFO usr)
+    [[ ! -d $root/etc ]] || paths+=(etc)
+    {
+        printf 'pkgname = %s\npkgver = 0.1.0-1\narch = aarch64\n' "$name"
+        printf 'size = %s\nbuilddate = %s\n' "$(du -sb "$root" | cut -f1)" "$(date +%s)"
+        for dependency in glibc libgcc "$@"; do
+            printf 'depend = %s\n' "$dependency"
+        done
+    } > "$root/.PKGINFO"
+    (cd "$root" && bsdtar --uid 0 --gid 0 --uname root --gname root \
+        -caf "$stage/packages/$name-0.1.0-1-aarch64.pkg.tar.zst" "${paths[@]}")
+}
+
+install -Dm755 "$keyboard" "$stage/obscur-virtual-keyboard/usr/bin/obscur-virtual-keyboard"
+install -d "$stage/obscur-virtual-keyboard/usr/share/applications"
+cat > "$stage/obscur-virtual-keyboard/usr/share/applications/obscur-virtual-keyboard.desktop" <<'ENTRY'
+[Desktop Entry]
+Type=Application
+Name=Obscur Virtual Keyboard
+Exec=obscur-virtual-keyboard
+Icon=input-keyboard
+Categories=Utility;Accessibility;
+ENTRY
+package obscur-virtual-keyboard fontconfig libxkbcommon vulkan-icd-loader
+
+install -Dm755 "$evntwire" "$stage/evntwire/usr/bin/evntwire"
+install -Dm644 "$components/buttons/evntwire/LICENSE" "$stage/evntwire/usr/share/licenses/evntwire/LICENSE"
+install -Dm644 "$components/buttons/device-specific/configs/etc/evntwire/evntwire.toml" \
+    "$stage/evntwire/etc/evntwire/evntwire.toml"
+install -Dm644 "$components/sensors/device-specific/configs/etc/evntwire/evntwire.d/50-feeling-relay.toml" \
+    "$stage/evntwire/etc/evntwire/evntwire.d/50-feeling-relay.toml"
+install -d "$stage/evntwire/usr/lib/systemd/system"
+cat > "$stage/evntwire/usr/lib/systemd/system/evntwire.service" <<'UNIT'
+[Unit]
+Description=Evntwire event router
+After=systemd-udevd.service
+
+[Service]
+ExecStart=/usr/bin/evntwire /run/evntwire/events.sock /etc/evntwire/evntwire.toml
+RuntimeDirectory=evntwire
+RuntimeDirectoryMode=0700
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+package evntwire
+
+install -Dm755 "$relay" "$stage/feeling-relay/usr/bin/feeling-relay"
+install -Dm644 "$components/sensors/feeling-relay/LICENSE" "$stage/feeling-relay/usr/share/licenses/feeling-relay/LICENSE"
+install -Dm644 "$components/sensors/feeling-relay/systemd/feeling-relay.service" \
+    "$stage/feeling-relay/usr/lib/systemd/system/feeling-relay.service"
+install -Dm644 "$components/sensors/device-specific/configs/etc/feeling-relay/feeling-relay.toml" \
+    "$stage/feeling-relay/etc/feeling-relay/feeling-relay.toml"
+install -Dm644 "$components/sensors/device-specific/configs/etc/udev/rules.d/98-feeling-relay-mount-matrix.rules" \
+    "$stage/feeling-relay/usr/lib/udev/rules.d/98-feeling-relay-mount-matrix.rules"
+package feeling-relay
+
+root=$stage/nobscur-audio
+audio_config=$components/audio/device-specific/configs
+install -Dm755 "$audio" "$root/usr/bin/audio-service"
+install -Dm644 "$audio_config/etc/audio-service/topology.toml" "$root/etc/audio-service/topology.toml"
+install -d "$root/usr/share/alsa"
+cp -a "$audio_config/usr/share/alsa/ucm2" "$root/usr/share/alsa/"
+package nobscur-audio alsa-lib alsa-ucm-conf
+mv -T --no-clobber "$stage/packages" "$output"
+[ ! -e "$stage/packages" ] || exit 1
+printf '%s\n' "$output"

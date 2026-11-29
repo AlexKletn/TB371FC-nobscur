@@ -12,6 +12,11 @@ With the TB371FC Device Tree, the patched SM8250 machine driver binds to
 kernel. The firmware name in each amplifier node is relative to the
 kernel firmware directory.
 
+On TB371FC, `host-harvester` collects `firmware/tfa98xx_YC.cnt` from
+`vendor_a`. The kernel firmware adapter serves it as `tfa/tfa98xx_YC.cnt`
+when the TFA9894 module probes. Include `snd-soc-tfa9894-rust.ko` in the
+matching kernel modules archive so udev can load it by its Device Tree alias.
+
 PipeWire and WirePlumber activate the UCM profile in the desktop session.
 The `audio-service` commands can check the installed profile and PCM
 devices or activate the routes manually for diagnostics.

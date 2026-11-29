@@ -1,0 +1,29 @@
+<app class="setup">
+  <main class="setup-panel readiness-content">
+    <span class="setup-title">{l10n_install_title}</span>
+    <div class="readiness-status install-progress">
+      <div class="install-progress-header">
+        <span class="setup-value" role="status">{message}</span>
+        <span class="setup-caption">{stage_count}</span>
+      </div>
+      <div class="install-stage-track" aria-hidden="true">
+        <div class="install-stage-fill" style={stage_fill}/>
+      </div>
+      <div class="install-stage-list">
+        <For each={stages} as={stage} key={stage.id}>
+          <div class={stage.class}>
+            <div class="install-stage-dot" aria-hidden="true"/>
+            <span class="install-stage-label">{stage.label}</span>
+            <span class="install-stage-state">{stage.state}</span>
+          </div>
+        </For>
+      </div>
+      <span class="setup-caption install-detail">{detail}</span>
+    </div>
+    <If cond={finished}>
+      <div class="setup-actions">
+        <button class="setup-secondary" on:click=install_restart_wizard>{l10n_install_restart_wizard}</button>
+      </div>
+    </If>
+  </main>
+</app>

@@ -1,0 +1,13 @@
+pub(super) mod account;
+pub(super) mod battery;
+pub(super) mod environment;
+pub(super) mod keyboard;
+pub(super) mod network;
+pub(super) mod onscreen_keyboard;
+pub(super) mod packages;
+pub(super) mod readiness;
+pub(super) mod regional;
+pub(super) mod storage;
+pub(super) mod welcome;
+pub(super) mod wifi_password;
+pub(super) mod wifi_setup;

@@ -1,0 +1,43 @@
+<div class="osk">
+  <div class="osk-layout">
+    <div class="osk-row">
+      <For each={keys1} as={key} key={key.id}>
+        <button class="osk-key osk-letter" test-id={key.id} on:pointerdown=osk_key>{key.label}</button>
+      </For>
+      <button class="osk-key osk-edge osk-tool" on:pointerdown=osk_erase aria-label={l10n_delete_left}>
+        <img class="setup-icon" src="backspace.svg" aria-hidden="true"/>
+      </button>
+    </div>
+    <div class="osk-row">
+      <For each={keys2} as={key} key={key.id}>
+        <button class="osk-key osk-letter" test-id={key.id} on:pointerdown=osk_key>{key.label}</button>
+      </For>
+      <button class="osk-key osk-edge osk-tool" on:pointerdown=osk_delete aria-label={l10n_delete_right}>Del</button>
+    </div>
+    <div class="osk-row">
+      <For each={keys3} as={key} key={key.id}>
+        <button class="osk-key osk-letter" test-id={key.id} on:pointerdown=osk_key>{key.label}</button>
+      </For>
+      <button class="osk-key osk-edge osk-done" on:pointerdown=osk_hide>{l10n_done}</button>
+    </div>
+    <div class="osk-row">
+      <button class={shift_class} on:pointerdown=osk_shift aria-label={l10n_uppercase}>
+        <img class="setup-icon" src="shift.svg" aria-hidden="true"/>
+      </button>
+      <For each={keys4} as={key} key={key.id}>
+        <button class="osk-key osk-letter" test-id={key.id} on:pointerdown=osk_key>{key.label}</button>
+      </For>
+      <button class="osk-key osk-edge osk-tool" on:pointerdown=osk_symbols aria-label={l10n_letters_symbols}>{mode}</button>
+    </div>
+    <div class="osk-row">
+      <button class="osk-key osk-language osk-tool" on:pointerdown=osk_language aria-label={l10n_keyboard_layout}>{language}</button>
+      <button class="osk-key osk-space" on:pointerdown=osk_space>{l10n_space}</button>
+      <button class="osk-key osk-navigation osk-tool" on:pointerdown=osk_left aria-label={l10n_cursor_left}>
+        <img class="setup-icon" src="left.svg" aria-hidden="true"/>
+      </button>
+      <button class="osk-key osk-navigation osk-tool" on:pointerdown=osk_right aria-label={l10n_cursor_right}>
+        <img class="setup-icon" src="right.svg" aria-hidden="true"/>
+      </button>
+    </div>
+  </div>
+</div>

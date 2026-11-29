@@ -26,8 +26,36 @@
 ключом `touch.firmware`.
 
 В ядре платы включён механизм загрузки прошивок через sysfs.
-[Правило udev](configs/etc/udev/rules.d/80-nt36532-firmware.rules) запускает
-адаптер по запросу штатной прошивки NT36532. Адаптер получает от host-harvester
+Адаптер запускается в initramfs, а затем как
+[host-firmware-adapter.service](../../boot/device-specific/configs/etc/systemd/system/host-firmware-adapter.service).
+При запросе NT36532 адаптер получает от host-harvester
 дескриптор только для чтения и передаёт байты ядру через sysfs. Прошивку
 хранит host-harvester на планшете. Для другого варианта прошивки обновите имя
-запроса в правиле и источник в профиле.
+запроса в [таблице маршрутов](../../boot/device-specific/configs/etc/host-harvester-firmware.map)
+и источник в профиле.
+
+### Adreno 650
+
+На тестовом TB371FC заводская SQE имеет версию `0x93`. Драйвер MSM требует
+`0x95` или новее. Проверенный файл SQE `0x112` из linux-firmware имеет
+SHA-256 `c863ceac3a823af215205d7803776bfdc68098c2c2a5d2fd05b4aa77cd336b4b`.
+[Файл в linux-firmware](https://gitlab.com/kernel-firmware/linux-firmware/-/blob/main/qcom/a650_sqe.fw)
+
+Для устройства со старой SQE положите проверенный файл на планшет в
+`/var/lib/host-harvester-inputs/a650-sqe-0112/a650_sqe.fw` и перенесите
+запись `gpu.sqe` из источника `vendor_a` в следующий источник профиля.
+GMU и подписанный ZAP по-прежнему собираются из `vendor_a`.
+
+```toml
+[[sources]]
+path = "/var/lib/host-harvester-inputs/a650-sqe-0112"
+
+[[sources.entries]]
+key = "gpu.sqe"
+path = "a650_sqe.fw"
+kind = "file"
+```
+
+Если сбор уже выполнялся, соберите данные по обновлённому профилю в новое
+хранилище. После успешного сбора остановите сервисы выдачи, сохраните прежнее
+хранилище, установите новое на его место и перезагрузите планшет.

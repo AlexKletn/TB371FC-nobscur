@@ -1,0 +1,29 @@
+[Unit]
+Description=Nobscur Arch Linux installer
+Requires=seatd.service
+Wants=iwd.service systemd-resolved.service sshd.service nobscur-installer-ssh.service
+After=seatd.service iwd.service systemd-resolved.service systemd-user-sessions.service nobscur-installer-ssh.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=nobscur-installer
+LoadCredential=ssh-password:/var/lib/nobscur-installer-ssh/password
+SupplementaryGroups=seat render
+RuntimeDirectory=nobscur-installer
+RuntimeDirectoryMode=0700
+CacheDirectory=nobscur-installer
+Environment=XDG_RUNTIME_DIR=/run/nobscur-installer
+Environment=XDG_CACHE_HOME=/var/cache/nobscur-installer
+Environment=LIBSEAT_BACKEND=seatd
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+ExecStart=/usr/local/libexec/nobscur-installer-cage
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

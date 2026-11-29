@@ -1,0 +1,39 @@
+.battery-widget {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.battery-indicator {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: var(--indicator-width);
+    height: var(--indicator-height);
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-key);
+    overflow: hidden;
+    background-color: var(--color-bg-surface);
+}
+
+.battery-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    background-color: var(--color-accent-soft);
+}
+
+.battery-percent {
+    position: relative;
+    color: var(--color-text);
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.battery-current {
+    color: var(--color-text-secondary);
+    font-size: 16px;
+}

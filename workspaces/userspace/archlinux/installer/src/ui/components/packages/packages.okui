@@ -1,0 +1,56 @@
+<app class="setup" on:keydown=wifi_password_keyboard>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_packages}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <main class="setup-panel package-panel">
+    <header class="package-heading">
+      <span class="setup-title">{l10n_packages}</span>
+    </header>
+    <div class="package-base" role="group" aria-label={l10n_base_system}>
+      <img class="package-icon" src="lucide/layers.svg" aria-hidden="true"/>
+      <div class="package-base-details">
+        <span class="package-name">{l10n_base_included}</span>
+        <span class="package-description">{base_packages}</span>
+        <span class="package-description">{graphics_packages}</span>
+      </div>
+    </div>
+    <div class="package-toolbar">
+      <span class="package-section-title">{l10n_apps}</span>
+      <div class="package-filters" role="group" aria-label={l10n_apps_filter}>
+        <button class={filter_all_class} aria-pressed={filter_all_active} on:click=catalog_all>{l10n_all}</button>
+        <button class={filter_gnome_class} aria-pressed={filter_gnome_active} on:click=catalog_gnome>GNOME</button>
+        <button class={filter_kde_class} aria-pressed={filter_kde_active} on:click=catalog_kde>KDE</button>
+        <button class={filter_other_class} aria-pressed={filter_other_active} on:click=catalog_other>{l10n_other}</button>
+        <button class={filter_selected_class} aria-pressed={filter_selected_active} on:click=catalog_selected>{l10n_selected}</button>
+      </div>
+    </div>
+    <div class="package-scroll" key={catalog_filter}>
+      <If cond={catalog_empty}>
+        <span class="package-empty">{l10n_no_apps}</span>
+      </If>
+      <div class="package-grid">
+        <For each={applications} as={row} key={row.id}>
+          <button class={row.class} test-id={row.target} aria-pressed={row.selected} on:click=package_toggle>
+            <img class="package-app-icon" src={row.icon} aria-hidden="true"/>
+            <div class="package-option-details">
+              <span class="package-name">{row.title}</span>
+              <span class="package-description">{row.description}</span>
+            </div>
+            <img class="package-action" src={row.action} aria-hidden="true"/>
+          </button>
+        </For>
+      </div>
+    </div>
+    <div class="package-footer">
+      <button class="setup-secondary" on:click=packages_back>{l10n_back}</button>
+      <span class="package-count" role="status">{selection}</span>
+      <button class="setup-primary" on:click=packages_next>{l10n_next}</button>
+    </div>
+  </main>
+  <slot name="wifi-overlay"/>
+</app>

@@ -1,0 +1,32 @@
+#!/bin/sh
+
+if [ -n "${WLR_RENDERER:-}" ]; then
+    exec /usr/bin/cage -- /usr/local/libexec/nobscur-installer-session
+fi
+
+render_node_ready() {
+    for node in /dev/dri/renderD*; do
+        [ -c "$node" ] && ( : <> "$node" ) 2>/dev/null && return 0
+    done
+    return 1
+}
+
+remaining=20
+until render_node_ready || [ "$remaining" -eq 0 ]; do
+    sleep 0.25
+    remaining=$((remaining - 1))
+done
+
+for attempt in 1 2; do
+    if WLR_RENDERER=gles2 /usr/bin/cage -- /usr/local/libexec/nobscur-installer-session; then
+        exit 0
+    fi
+    if [ "$attempt" -eq 1 ]; then
+        printf '%s\n' 'Nobscur installer: retrying Cage with GLES2' >&2
+        sleep 1
+    fi
+done
+
+printf '%s\n' 'Nobscur installer: restarting Cage with Pixman after GLES2 failed' >&2
+export WLR_RENDERER=pixman
+exec /usr/bin/cage -- /usr/local/libexec/nobscur-installer-session

@@ -1,0 +1,240 @@
+#!/usr/bin/bash
+
+set -euo pipefail
+export LC_ALL=C
+umask 077
+libexec=$(dirname -- "$(realpath -- "$0")")
+# shellcheck source=workspaces/userspace/archlinux/overlay/usr/local/libexec/nobscur-install-network
+source "$libexec/nobscur-install-network"
+
+fail() {
+    printf 'Installation failed: %s\n' "$*" >&2
+    exit 1
+}
+
+stage() {
+    printf '\n== %s ==\n' "$*"
+}
+
+cleanup() {
+    local result=$?
+    trap - EXIT
+    if ! release_package_mounts; then
+        printf 'Could not detach package installation mounts under %s\n' "$staging" >&2
+        exit 1
+    fi
+    if [[ -n ${staging:-} ]]; then
+        rm -r --one-file-system -- "$staging" || result=1
+    fi
+    if [[ -n ${volume:-} ]] && mountpoint -q "$volume"; then
+        umount "$volume" || result=1
+    fi
+    if [[ -n ${volume:-} ]]; then
+        rmdir "$volume" || result=1
+    fi
+    cleanup_network || result=1
+    exit "$result"
+}
+
+check_target() {
+    local mounts device
+    [[ $(findmnt -n -o FSTYPE /) == tmpfs && -s /run/nobscur-boot/installer-source ]] ||
+        fail 'boot the Nobscur RAM installer first'
+    target=$(realpath -e /dev/disk/by-partlabel/userdata)
+    [[ -b $target ]] || fail 'userdata is not a block device'
+    [[ $(blkid -p -s TYPE -o value "$target") == f2fs ]] ||
+        fail 'userdata must already contain F2FS'
+    device=$(lsblk -dnro MAJ:MIN "$target")
+    [[ -n $device ]] || fail 'cannot identify userdata'
+    mounts=$(findmnt -rn -o MAJ:MIN)
+    if grep -Fxq "$device" <<< "$mounts"; then
+        fail 'userdata is mounted'
+    fi
+}
+
+configure_system() {
+    local zone="$staging/usr/share/zoneinfo/$timezone"
+    [[ -x $staging/usr/lib/systemd/systemd &&
+        -f $staging/usr/lib/modules/$kernel_release/modules.dep.bin &&
+        -x $staging/usr/bin/sudo ]] ||
+        fail 'source is missing systemd, sudo or modules for the running kernel'
+    [[ -f $zone ]] || fail "unknown timezone: $timezone"
+    if cut -d: -f1 "$staging/etc/passwd" | grep -Fx "$username" >/dev/null; then
+        fail 'the requested user already exists in the source'
+    fi
+    printf '%s\n' "$hostname" > "$staging/etc/hostname"
+    ln -sfn "/usr/share/zoneinfo/$timezone" "$staging/etc/localtime"
+    : > "$staging/etc/locale.gen"
+    local locale
+    for locale in "${locales[@]}"; do
+        printf '%s UTF-8\n' "$locale" >> "$staging/etc/locale.gen"
+    done
+    printf 'LANG=%s\n' "${locales[0]}" > "$staging/etc/locale.conf"
+    awk '$2 != "/"' "$staging/etc/fstab" > "$staging/etc/fstab.nobscur"
+    mv "$staging/etc/fstab.nobscur" "$staging/etc/fstab"
+    chroot "$staging" /usr/bin/locale-gen
+    chroot "$staging" /usr/bin/useradd -m -G wheel -s /bin/bash -- "$username"
+    if [[ -n $password ]]; then
+        printf '%s:%s\n' "$username" "$password" | chroot "$staging" /usr/bin/chpasswd
+        printf '%%wheel ALL=(ALL:ALL) ALL\n' > "$staging/etc/sudoers.d/10-nobscur"
+    else
+        chroot "$staging" /usr/bin/passwd -d -- "$username"
+        printf '%%wheel ALL=(ALL:ALL) NOPASSWD: ALL\n' > "$staging/etc/sudoers.d/10-nobscur"
+    fi
+    chmod 0440 "$staging/etc/sudoers.d/10-nobscur"
+    chroot "$staging" /usr/bin/visudo -c
+    chroot "$staging" /usr/bin/passwd -l root
+    : > "$staging/etc/machine-id"
+}
+
+checked_f2fs_sectors() {
+    local report filesystem_sectors
+    report=$(fsck.f2fs --dry-run -N -f "$target") || {
+        if ! grep -F '[Fail]' <<< "$report" >&2; then
+            tail -n 12 <<< "$report" >&2
+        fi
+        fail 'userdata failed the read-only F2FS consistency check'
+    }
+    filesystem_sectors=$(awk '/Info: total FS sectors = / {print $6}' <<< "$report")
+    [[ $filesystem_sectors =~ ^[0-9]+$ ]] || fail 'cannot determine F2FS capacity'
+    printf '%s\n' "$filesystem_sectors"
+}
+
+expand_f2fs() {
+    local filesystem_sectors device_bytes sector_bytes filesystem_bytes target_bytes step_bytes
+    filesystem_sectors=$(checked_f2fs_sectors)
+    device_bytes=$(blockdev --getsize64 "$target")
+    sector_bytes=$(blockdev --getss "$target")
+    [[ $device_bytes =~ ^[0-9]+$ && $sector_bytes =~ ^[0-9]+$ &&
+        $sector_bytes -gt 0 && $((4096 % sector_bytes)) -eq 0 ]] ||
+        fail 'cannot determine userdata capacity'
+    (( filesystem_sectors <= device_bytes / sector_bytes )) ||
+        fail 'F2FS exceeds userdata capacity'
+    filesystem_bytes=$((filesystem_sectors * sector_bytes))
+    target_bytes=$((device_bytes / 4096 * 4096))
+    step_bytes=$((4 * 1024 * 1024 * 1024))
+    # A single large metadata move can exhaust the compact image's free space.
+    while (( filesystem_bytes < target_bytes )); do
+        while (( step_bytes <= filesystem_bytes )); do
+            if (( step_bytes > target_bytes / 2 )); then
+                step_bytes=$target_bytes
+            else
+                step_bytes=$((step_bytes * 2))
+            fi
+        done
+        if (( step_bytes > target_bytes )); then
+            step_bytes=$target_bytes
+        fi
+        printf 'Expanding F2FS to %s MiB\n' "$((step_bytes / 1024 / 1024))"
+        resize.f2fs -F -t "$((step_bytes / sector_bytes))" "$target"
+        filesystem_sectors=$(checked_f2fs_sectors)
+        (( filesystem_sectors == step_bytes / sector_bytes )) ||
+            fail 'F2FS resize produced an unexpected capacity'
+        filesystem_bytes=$step_bytes
+    done
+}
+
+[[ $# -ge 1 ]] || fail 'choose --network or --install ROOTFS_TAR'
+mode=$1
+shift
+case $mode in
+    --network) ;;
+    --install)
+        [[ $# -ge 1 ]] || fail 'provide a rootfs archive'
+        source_archive=$(realpath -e "$1")
+        [[ -f $source_archive && -r $source_archive ]] || fail 'rootfs archive is unreadable'
+        shift
+        ;;
+    *) fail 'choose --network or --install ROOTFS_TAR' ;;
+esac
+[[ $# -ge 4 ]] || fail 'provide USERNAME HOSTNAME TIMEZONE LOCALE [LOCALE...] [-- PACKAGE...]'
+[[ $EUID == 0 ]] || fail 'run as root in the RAM installer'
+username=$1
+hostname=$2
+timezone=$3
+shift 3
+locales=()
+while [[ $# -gt 0 && $1 != -- ]]; do
+    locales+=("$1")
+    shift
+done
+(( ${#locales[@]} > 0 )) || fail 'provide at least one locale'
+extra_packages=()
+display_manager=
+if (( $# > 0 )); then
+    [[ $mode == --network ]] || fail 'extra packages require network installation'
+    shift
+    for package; do
+        case $package in
+            --dm=gdm|--dm=sddm)
+                [[ -z $display_manager ]] || fail 'choose one display manager'
+                display_manager=${package#--dm=}
+                extra_packages+=("$display_manager")
+                if [[ $display_manager == sddm ]]; then
+                    extra_packages+=(kwin qt6-wayland)
+                fi
+                ;;
+            *) extra_packages+=("$package") ;;
+        esac
+    done
+fi
+for package in "${extra_packages[@]}"; do
+    [[ $package =~ ^[[:alnum:]][[:alnum:].+_-]*$ ]] || fail "invalid package: $package"
+done
+kernel_release=$(uname -r)
+[[ $username =~ ^[a-z][a-z0-9_-]{0,31}$ && $username != root ]] || fail 'invalid username'
+[[ $hostname =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || fail 'invalid hostname'
+[[ $timezone =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] || fail 'invalid timezone'
+for locale in "${locales[@]}"; do
+    [[ $locale =~ ^[a-zA-Z_]+\.UTF-8(@[a-zA-Z0-9_-]+)?$ ]] || fail "invalid UTF-8 locale: $locale"
+done
+
+exec 9>/run/nobscur-install-arch.lock
+flock -n 9 || fail 'an installation is already running'
+check_target
+if [[ -t 0 ]]; then
+    printf 'Account password (Enter for an empty password): ' >&2
+    IFS= read -rs password || fail 'cannot read password'
+    printf '\n' >&2
+else
+    IFS= read -r password || fail 'send the account password as one line on stdin'
+fi
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if [[ $mode == --network ]]; then
+    prepare_network
+    check_target
+fi
+volume=$(mktemp -d /run/nobscur-install.XXXXXX)
+
+stage 'Check and expand F2FS'
+expand_f2fs
+mount -t f2fs -o rw "$target" "$volume"
+[[ ! -L $volume/userspace ]] || fail 'userspace must be a directory on userdata'
+install -d -m 0755 "$volume/userspace"
+final_root=$volume/userspace/archlinux
+[[ ! -e $final_root && ! -L $final_root ]] || fail 'Arch is already installed'
+
+staging=$(mktemp -d "$volume/userspace/.archlinux.XXXXXX")
+if [[ $mode == --network ]]; then
+    install_network_system
+else
+    stage 'Extract Arch Linux ARM'
+    tar --extract --file "$source_archive" --directory "$staging" \
+        --numeric-owner --same-permissions --xattrs --xattrs-include='*' --acls
+    chmod 0755 "$staging"
+fi
+
+stage 'Configure account and regional settings'
+configure_system
+unset password
+touch "$staging/etc/nobscur-installed"
+sync -f "$staging"
+mv -T --no-clobber "$staging" "$final_root"
+[[ ! -e $staging ]] || fail 'Arch appeared at the destination during installation'
+staging=
+sync -f "$volume"
+umount "$volume"
+stage 'Arch Linux ARM installed'

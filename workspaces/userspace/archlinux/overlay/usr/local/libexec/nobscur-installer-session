@@ -1,0 +1,25 @@
+#!/bin/sh
+
+set_scale() {
+    outputs=$(/usr/bin/wlr-randr) || return 1
+    output=$(printf '%s\n' "$outputs" | awk '
+        /^[^[:space:]]/ && NF {
+            if (!first) first = $1
+            if ($1 ~ /^DSI-/ && !internal) internal = $1
+        }
+        END { print internal ? internal : first }
+    ')
+    [ -n "$output" ] || return 1
+    /usr/bin/wlr-randr --output "$output" --scale 1.75
+}
+
+attempt=0
+until set_scale; do
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge 8 ]; then
+        printf '%s\n' 'Nobscur installer: could not set output scale to 1.75' >&2
+        break
+    fi
+    sleep 0.25
+done
+exec /usr/local/bin/nobscur-installer

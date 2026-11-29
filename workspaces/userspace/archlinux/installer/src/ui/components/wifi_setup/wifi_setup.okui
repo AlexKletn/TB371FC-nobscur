@@ -1,0 +1,27 @@
+<div class={overlay_class} role={surface_role} aria-modal={surface_modal} aria-label={l10n_wifi_connect}>
+  <div class="wifi-network-backdrop"/>
+  <main class="wifi-setup wifi-network-panel">
+    <header class="wifi-network-heading">
+      <span class="wifi-title">{l10n_wifi_connect}</span>
+      <span class="wifi-message">{message}</span>
+    </header>
+    <div class="wifi-list">
+      <For each={networks} as={row} key={row.key}>
+        <button class={row.class} test-id={row.target} on:click=wifi_select disabled={busy}>
+          <div class="wifi-row-label">
+            <span class="wifi-name">{row.name}</span>
+            <span class="wifi-detail">{row.detail}</span>
+          </div>
+          <span class="wifi-signal">{row.signal}</span>
+        </button>
+      </For>
+    </div>
+    <div class="wifi-actions">
+      <button class="setup-secondary" on:click=wifi_close>{close_label}</button>
+      <button class="setup-primary" on:click=wifi_scan disabled={busy}>
+        <img class="setup-icon" src="refresh.svg" aria-hidden="true"/>
+        <span>{l10n_wifi_refresh}</span>
+      </button>
+    </div>
+  </main>
+</div>

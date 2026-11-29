@@ -1,0 +1,10 @@
+[Unit]
+Description=Initialize the SSH password for the Nobscur installer
+Before=sshd.service nobscur-installer.service
+
+[Service]
+Type=oneshot
+StateDirectory=nobscur-installer-ssh
+StateDirectoryMode=0700
+ExecStart=/usr/local/libexec/nobscur-installer-ssh-password
+RemainAfterExit=yes

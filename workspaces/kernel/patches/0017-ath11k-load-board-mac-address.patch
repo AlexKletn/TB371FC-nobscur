@@ -1,0 +1,76 @@
+Allow an explicitly configured PCIe board to supply its MAC address through
+the firmware loader before mac80211 registers the radio. Preserve the normal
+DT/NVMEM lookup, per-radio firmware addresses and WMI fallback.
+
+diff --git a/Documentation/devicetree/bindings/net/wireless/qcom,ath11k-pci.yaml b/Documentation/devicetree/bindings/net/wireless/qcom,ath11k-pci.yaml
+--- a/Documentation/devicetree/bindings/net/wireless/qcom,ath11k-pci.yaml
++++ b/Documentation/devicetree/bindings/net/wireless/qcom,ath11k-pci.yaml
+@@ -41,6 +41,12 @@
+     description:
+       If present, a board or platform specific string used to lookup
+       usecase-specific firmware files for the device.
++
++  qcom,mac-address-firmware:
++    $ref: /schemas/types.yaml#/definitions/string
++    description:
++      Firmware loader name for a board-specific MAC address stored as six
++      binary octets. Used when device properties and NVMEM provide no MAC.
+ 
+   vddrfacmn-supply:
+     description: VDD_RFA_CMN supply regulator handle
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -7,6 +7,8 @@
+ #include <net/mac80211.h>
+ #include <net/cfg80211.h>
+ #include <linux/etherdevice.h>
++#include <linux/firmware.h>
++#include <linux/property.h>
+ #include <linux/bitfield.h>
+ #include <linux/inetdevice.h>
+ #include <net/if_inet6.h>
+@@ -10703,6 +10705,33 @@
+ 	return ret;
+ }
+ 
++static void ath11k_mac_read_board_address(struct device *dev, u8 *addr)
++{
++	const struct firmware *fw;
++	const char *name;
++	int ret;
++
++	if (!device_get_mac_address(dev, addr))
++		return;
++
++	eth_zero_addr(addr);
++	if (device_property_read_string(dev, "qcom,mac-address-firmware", &name))
++		return;
++
++	ret = request_firmware(&fw, name, dev);
++	if (ret) {
++		dev_warn(dev, "failed to load board MAC address: %d\n", ret);
++		return;
++	}
++
++	if (fw->size == ETH_ALEN && is_valid_ether_addr(fw->data))
++		ether_addr_copy(addr, fw->data);
++	else
++		dev_warn(dev, "invalid board MAC address data\n");
++
++	release_firmware(fw);
++}
++
+ int ath11k_mac_register(struct ath11k_base *ab)
+ {
+ 	struct ath11k *ar;
+@@ -10722,7 +10751,8 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	device_get_mac_address(ab->dev, mac_addr);
++	if (!ab->pdevs_macaddr_valid)
++		ath11k_mac_read_board_address(ab->dev, mac_addr);
+ 
+ 	for (i = 0; i < ab->num_radios; i++) {
+ 		pdev = &ab->pdevs[i];

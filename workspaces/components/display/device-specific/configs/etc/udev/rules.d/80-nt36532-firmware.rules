@@ -1,1 +1,0 @@
-ACTION=="add", SUBSYSTEM=="firmware", ENV{FIRMWARE}=="novatek/novatek_ts_tm_fw_6.bin", RUN+="/usr/local/libexec/firmware-adapter /run/host-harvester/socket touch.firmware /sys$devpath"

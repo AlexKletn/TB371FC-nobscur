@@ -9,6 +9,7 @@ store=/var/lib/host-harvester
 socket=$runtime/socket
 harvester=/usr/local/bin/host-harvester
 adapter=/usr/local/libexec/firmware-adapter
+routes=/etc/host-harvester-firmware.map
 
 create_partition_links() {
     directory=/dev/disk/by-partlabel
@@ -37,19 +38,10 @@ collect() {
     return "$result"
 }
 
-serve_touch() {
-    request='/sys/class/firmware/novatek!novatek_ts_tm_fw_6.bin'
-    while kill -0 "$server" 2>/dev/null; do
-        if [ -e "$request/loading" ]; then
-            "$newroot$adapter" "$socket" touch.firmware "$request" || true
-        fi
-        "$busybox" sleep 0.1
-    done
-}
-
 start() {
     test -x "$newroot$harvester"
     test -x "$newroot$adapter"
+    test -r "$newroot$routes"
     "$busybox" mkdir -m 0700 -p "$runtime"
     create_partition_links
     if [ ! -d /sys/module/dm_mod ]; then
@@ -70,12 +62,12 @@ start() {
         attempts=$((attempts - 1))
         "$busybox" sleep 0.1
     done
-    serve_touch </dev/null >>"$runtime/early.log" 2>&1 &
-    printf '%s\n' "$!" > "$runtime/touch.pid"
+    "$newroot$adapter" --watch "$newroot$routes" "$socket" /sys/class/firmware </dev/null >>"$runtime/early.log" 2>&1 &
+    printf '%s\n' "$!" > "$runtime/firmware.pid"
 }
 
 stop() {
-    for process in touch server; do
+    for process in firmware server; do
         pidfile=$runtime/$process.pid
         [ -f "$pidfile" ] || continue
         read -r pid < "$pidfile"

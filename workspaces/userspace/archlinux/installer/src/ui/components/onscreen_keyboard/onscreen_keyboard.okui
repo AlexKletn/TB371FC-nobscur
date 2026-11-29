@@ -1,0 +1,41 @@
+<app class="setup" on:keydown=wifi_password_keyboard>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_keyboard}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <main class="setup-panel osk-choice-panel">
+    <span class="setup-title">{l10n_keyboard}</span>
+    <div class="osk-choice-scroll">
+      <div class="osk-choice-workspace">
+        <div class="osk-choice-options" role="group" aria-label={l10n_keyboard_options}>
+          <For each={keyboard_options} as={row} key={row.id}>
+            <button class={row.class} test-id={row.target} aria-pressed={row.selected} on:click=select_onscreen_keyboard>
+              <div class="osk-option-label">
+                <span class="osk-choice-name">{row.name}</span>
+                <span class="osk-choice-platform">{row.platform}</span>
+              </div>
+              <img class="osk-choice-marker" src={row.marker} aria-hidden="true"/>
+            </button>
+          </For>
+        </div>
+        <section class="osk-preview" role="region" aria-label={l10n_keyboard_preview}>
+          <span class="osk-preview-title">{keyboard_name}</span>
+          <span class="osk-preview-platform">{keyboard_platform}</span>
+          <If cond={has_keyboard_preview}>
+            <img class="osk-preview-image" src={keyboard_preview} alt={l10n_keyboard_preview_alt}/>
+          </If>
+          <span class="osk-preview-description">{keyboard_description}</span>
+        </section>
+      </div>
+    </div>
+    <div class="osk-choice-actions">
+      <button class="setup-secondary" on:click=keyboard_back>{l10n_back}</button>
+      <button class="setup-primary" on:click=keyboard_next>{l10n_next}</button>
+    </div>
+  </main>
+  <slot name="wifi-overlay"/>
+</app>

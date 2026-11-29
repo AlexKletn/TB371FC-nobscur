@@ -1,0 +1,25 @@
+<app class="setup" on:keydown=wifi_password_keyboard>
+  <slot name="ssh"/>
+  <div class="setup-step">
+    <span class="setup-step-label" aria-current="step">{l10n_step_welcome}</span>
+  </div>
+  <div class="setup-indicators">
+    <slot name="network"/>
+    <slot name="battery"/>
+  </div>
+  <main class="setup-content welcome-content">
+    <div class="welcome-spacer" aria-hidden="true"/>
+    <span class="setup-title">{l10n_welcome_title}</span>
+    <div class="welcome-languages" role="group" aria-label={l10n_language_choice}>
+      <span class="setup-caption">{l10n_language_choice}</span>
+      <div class="welcome-language-options">
+        <button class={language_ru_class} aria-pressed={language_ru} lang="ru" on:click=language_ru>Русский</button>
+        <button class={language_en_class} aria-pressed={language_en} lang="en" on:click=language_en>English</button>
+      </div>
+    </div>
+    <div class="welcome-actions">
+      <button class="setup-primary" on:click=start_installation>{l10n_welcome_start}</button>
+    </div>
+  </main>
+  <slot name="wifi-overlay"/>
+</app>
